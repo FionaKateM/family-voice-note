@@ -240,8 +240,27 @@ void Screens::draw() {
 void Screens::drawStarting() {
     Display& d = hw_.display;
     d.clear();
-    centredText(d, kWidth / 2, 90, "Family Voice Box", kWhite, 2);
-    centredText(d, kWidth / 2, 130, "v" + firmwareVersion(), kGrey, 2);
+    const std::string version = "version " + firmwareVersion();
+    const std::string name = storage_.settings.childName();
+    if (name.empty()) {
+        // Not set up yet.
+        centredText(d, kWidth / 2, 90, "Family Voice Box", kWhite, 2);
+        centredText(d, kWidth / 2, 130, version, kGrey, 2);
+        return;
+    }
+    const int16_t maxWidth = kWidth - 20;
+    const std::string title = name + "'s voice box";
+    if (d.textWidth(title, 2) <= maxWidth) {
+        centredText(d, kWidth / 2, 90, title, kWhite, 2);
+        centredText(d, kWidth / 2, 130, version, kGrey, 2);
+        return;
+    }
+    // A long name: "<name>'s" on one line and "voice box" under it.
+    uint8_t size = 2;
+    const std::string line = fitted(d, name + "'s", maxWidth, size);
+    centredText(d, kWidth / 2, 70, line, kWhite, size);
+    centredText(d, kWidth / 2, 105, "voice box", kWhite, 2);
+    centredText(d, kWidth / 2, 145, version, kGrey, 2);
 }
 
 void Screens::drawNoContacts() {

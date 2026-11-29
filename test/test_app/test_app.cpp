@@ -16,7 +16,7 @@ void test_begin_shows_name_and_version() {
     app.begin();
 
     TEST_ASSERT_TRUE(hw.display.on);
-    TEST_ASSERT_TRUE(hw.display.shows("Family Voice Box"));
+    TEST_ASSERT_TRUE(hw.display.shows("Child's voice box"));
     TEST_ASSERT_TRUE(hw.display.shows(kFirmwareVersion));
 }
 

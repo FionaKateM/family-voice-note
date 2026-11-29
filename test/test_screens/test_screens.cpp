@@ -5,6 +5,7 @@
 
 #include <string>
 
+#include "app/Version.h"
 #include "app/screens/Screens.h"
 #include "app/storage/Paths.h"
 #include "app/storage/Storage.h"
@@ -120,12 +121,31 @@ constexpr int16_t kPhotoY = 92;
 
 // ---- Starting up and moving between contacts ----
 
+void test_start_up_screen_uses_the_childs_name() {
+    Box box;
+    box.storage.settings.setChildName("Child");
+    box.addContact("Granny");
+    box.screens.begin();
+    TEST_ASSERT_TRUE(box.hw.display.shows("Child's voice box"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("version " + firmwareVersion()));
+    TEST_ASSERT_FALSE(box.hw.display.shows("Family Voice Box"));
+}
+
+void test_start_up_screen_splits_a_long_name() {
+    Box box;
+    box.storage.settings.setChildName("Childwithaverylongname");
+    box.addContact("Granny");
+    box.screens.begin();
+    TEST_ASSERT_TRUE(box.hw.display.shows("Childwithaverylongname's"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("voice box"));
+}
+
 void test_starts_with_name_and_version_then_home() {
     Box box;
     box.addContact("Granny");
     box.screens.begin();
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Starting);
-    TEST_ASSERT_TRUE(box.hw.display.shows("Family Voice Box"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("Child's voice box"));
 
     box.wait(Screens::kStartingScreenMs - 1);
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Starting);
@@ -1010,6 +1030,8 @@ void test_leds_pulse_when_something_is_unread_and_go_off_once_heard() {
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_starts_with_name_and_version_then_home);
+    RUN_TEST(test_start_up_screen_uses_the_childs_name);
+    RUN_TEST(test_start_up_screen_splits_a_long_name);
     RUN_TEST(test_no_contacts_screen_until_one_is_added);
     RUN_TEST(test_buttons_and_swipes_move_between_contacts_and_wrap_round);
     RUN_TEST(test_tapping_the_side_contacts_moves_to_them);
