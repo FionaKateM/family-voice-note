@@ -66,6 +66,17 @@ void playTriangle(Display& d, int16_t cx, int16_t cy, int16_t size, bool right, 
     }
 }
 
+// An open arrowhead, like < or >, for moving between contacts. Deliberately
+// not a filled triangle, which means play. Pointing right if `right`.
+void chevron(Display& d, int16_t cx, int16_t cy, int16_t size, bool right, Colour colour) {
+    const float half = size / 2.0f;
+    const float tipX = right ? cx + half : cx - half;
+    const float backX = right ? cx - half : cx + half;
+    thickLine(d, backX, cy - size, tipX, cy, 5, colour);
+    thickLine(d, tipX, cy, backX, cy + size, 5, colour);
+    d.fillCircle(static_cast<int16_t>(tipX), cy, 2, colour);  // rounds off the point
+}
+
 void stopSquare(Display& d, int16_t cx, int16_t cy, int16_t half, Colour colour) {
     d.fillRect(cx - half, cy - half, half * 2, half * 2, colour);
 }
@@ -199,10 +210,12 @@ void Screens::drawContactPhoto(const ContactView& view) {
     Display& d = hw_.display;
     drawPhoto(view.contact, kPhotoX, kPhotoY, kPhotoRadius, view.asleep);
 
-    // Asleep: the photo is dimmed and there's a moon by it.
+    // Asleep: the photo is dimmed and "Zzz" rises from its top left corner,
+    // each letter bigger than the last.
     if (view.asleep) {
-        d.fillCircle(kPhotoX - 52, kPhotoY - 48, 16, kYellow);
-        d.fillCircle(kPhotoX - 44, kPhotoY - 54, 14, kBackground);
+        d.drawText(kPhotoX - 76, kPhotoY - 34, "z", kWhite, 2);
+        d.drawText(kPhotoX - 64, kPhotoY - 56, "z", kWhite, 3);
+        d.drawText(kPhotoX - 48, kPhotoY - 86, "Z", kWhite, 4);
     }
 
     // Unread badge, top right of the photo.
@@ -233,10 +246,10 @@ void Screens::drawHome() {
     drawContactPhoto(*view);
     centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
 
-    // What the buttons do: move either way, and open (a ring, like a tap).
+    // What the buttons do: move either way (‹ ›), and open (a ring, like a tap).
     if (contacts_.size() > 1) {
-        playTriangle(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
-        playTriangle(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
+        chevron(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
+        chevron(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
     }
     d.fillCircle(kButtonX[1], kButtonHintY, 14, kWhite);
     d.fillCircle(kButtonX[1], kButtonHintY, 10, kBackground);

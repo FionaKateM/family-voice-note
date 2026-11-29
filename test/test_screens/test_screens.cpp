@@ -176,6 +176,27 @@ void test_tapping_the_side_contacts_moves_to_them() {
     TEST_ASSERT_EQUAL(c, box.screens.currentContact());
 }
 
+void test_asleep_contact_shows_zzz() {
+    Box box;
+    Contact c;
+    c.telegramId = 2000;
+    c.name = "Granny";
+    c.timezone = "Europe/London";
+    c.sleepStart = 14 * 60;  // it's 14:32 in London (UTC in November)
+    c.sleepEnd = 15 * 60;
+    box.storage.people.addContact(c);
+    box.storage.settings.setTimezone("Europe/London");
+    box.start();
+    TEST_ASSERT_TRUE(box.hw.display.shows("Z"));
+
+    // Awake once their sleep hours are over.
+    Box awake;
+    awake.addContact("Grandad");
+    awake.storage.settings.setTimezone("Europe/London");
+    awake.start();
+    TEST_ASSERT_FALSE(awake.hw.display.shows("Z"));
+}
+
 void test_list_arrows_and_ring_can_be_tapped() {
     Box box;
     const uint32_t a = box.addContact("Granny");
@@ -806,6 +827,7 @@ int main(int, char**) {
     RUN_TEST(test_no_contacts_screen_until_one_is_added);
     RUN_TEST(test_buttons_and_swipes_move_between_contacts_and_wrap_round);
     RUN_TEST(test_tapping_the_side_contacts_moves_to_them);
+    RUN_TEST(test_asleep_contact_shows_zzz);
     RUN_TEST(test_list_arrows_and_ring_can_be_tapped);
     RUN_TEST(test_with_two_contacts_the_other_is_only_on_the_right);
     RUN_TEST(test_swiping_up_no_longer_opens_history);
