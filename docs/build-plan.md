@@ -65,3 +65,5 @@ Goal: all three devices installed and working, set up by someone who isn't techn
 **3.2 Setup guide.** Plain language, step by step, with pictures of what they should see.
 
 **3.3 Self-test screen.** The device checks its speaker, mic, SD card, Wi-Fi and Telegram connection and shows a tick or a cross for each.
+
+**3.4 Family setup test.** Before February, the two parents who'll look after the boxes each go through the whole setup using only the guide, without help: first setup, joining their home Wi-Fi through the setup hotspot, adding a second Wi-Fi network, and changing the child's name (`/childname`). Fix whatever trips them up and update the guide. Check early that their routers have a 2.4 GHz network, because the box can't use 5 GHz.
