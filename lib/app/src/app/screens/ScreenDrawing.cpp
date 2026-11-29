@@ -204,7 +204,7 @@ void Screens::drawSideContact(int step, int16_t x) {
     if (side.unread > 0) d.fillCircle(static_cast<int16_t>(x + 24), static_cast<int16_t>(kPhotoY - 24), 8, kRed);
 }
 
-// The contact's photo, with the moon if they're asleep and the unread badge.
+// The contact's photo, with Zzz if they're asleep and the unread badge.
 // In the same place on the list and on their own screen.
 void Screens::drawContactPhoto(const ContactView& view) {
     Display& d = hw_.display;
