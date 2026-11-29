@@ -35,6 +35,9 @@ namespace fvb {
 //              the down arrow, or swipe up: newer. Middle: record. The back
 //              arrow (top left), or swipe right: back to the list. Opens at the
 //              oldest unheard message, so none are off the screen.
+//              Tap the name or photo in the bar: a pop-up with details for
+//              grown-ups (their time, asleep or awake, messages each way).
+//              Any tap or button closes it, and does nothing else.
 //              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
 //   Review     Left: listen. Middle: send. Right: delete. (No re-record: delete,
@@ -93,6 +96,7 @@ public:
     bool isPlayingRecording() const { return playing_ == Playing::Recording; }
     // How many messages back the conversation is scrolled (0: the newest).
     size_t conversationScroll() const { return scroll_; }
+    bool isInfoOpen() const { return infoOpen_; }
     // The centre of the nth bubble on screen, counting from the top. False if
     // there isn't one.
     bool bubbleCentre(size_t n, int16_t& x, int16_t& y) const {
@@ -153,6 +157,7 @@ private:
     void drawContact();
     void drawContactPhoto(const ContactView& view);
     void drawHeader(const ContactView& view, Colour band, bool backArrow);
+    void drawContactInfo(const ContactView& view);
     void drawBubble(const StoredMessage& message, int16_t top);
     void drawRecording();
     void drawReview();
@@ -192,6 +197,7 @@ private:
     uint32_t recordedMs_ = 0;
 
     size_t scroll_ = 0;  // on a contact's screen: messages back from the newest
+    bool infoOpen_ = false;  // the details pop-up on a contact's screen
 
     // What the LEDs were last set to, so they're only sent when something changes.
     uint8_t ledMode_ = 0xff;

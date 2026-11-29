@@ -344,6 +344,81 @@ void test_removed_contact_screen_goes_back_to_the_list() {
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
 }
 
+// ---- The details pop-up ----
+
+void test_tapping_the_name_or_photo_opens_details_and_anything_closes_them() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.start();
+    box.open();
+    box.tap(250, 24);  // the name, in the bar
+    TEST_ASSERT_TRUE(box.screens.isInfoOpen());
+    box.press(Button::Middle);  // closes it, doesn't record
+    TEST_ASSERT_FALSE(box.screens.isInfoOpen());
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
+    TEST_ASSERT_TRUE(box.hw.audio.recording.empty());
+
+    box.tap(292, 24);  // the photo
+    TEST_ASSERT_TRUE(box.screens.isInfoOpen());
+    box.tapBubble(0);  // closes it, doesn't play
+    TEST_ASSERT_FALSE(box.screens.isInfoOpen());
+    TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
+
+    box.tap(250, 24);
+    box.tap(20, 20);  // even the back arrow only closes it
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
+}
+
+void test_details_show_their_time_sleep_and_message_counts() {
+    Box box;
+    Contact c;
+    c.telegramId = 2000;
+    c.name = "Granny";
+    c.timezone = "Europe/London";
+    const uint32_t granny = box.storage.people.addContact(c);
+    box.storage.settings.setTimezone("Asia/Tokyo");  // the box is 9 hours ahead
+    box.addUnread(granny, kNow - 60);
+    box.addUnread(granny, kNow - 30);
+    box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Waiting, kNow);
+    box.start();
+    box.open();
+    box.tap(250, 24);
+    TEST_ASSERT_TRUE(box.hw.display.shows("London"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("14:32"));      // their time (UTC in November)
+    TEST_ASSERT_FALSE(box.hw.display.shows("14:32 "));    // same day as the box's? Tokyo is 23:32, same day
+    TEST_ASSERT_TRUE(box.hw.display.shows("Awake"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("bedtime 21:00"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("Received"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("1, 1 waiting"));
+}
+
+void test_details_say_a_different_day_there() {
+    Box box;
+    Contact c;
+    c.telegramId = 2000;
+    c.name = "Uncle";
+    c.timezone = "Pacific/Auckland";  // 13 hours ahead of London in November: 03:32 tomorrow
+    box.storage.people.addContact(c);
+    box.storage.settings.setTimezone("Europe/London");
+    box.start();
+    box.open();
+    box.tap(250, 24);
+    TEST_ASSERT_TRUE(box.hw.display.shows("03:32 "));  // with the day after it
+}
+
+void test_leaving_the_screen_closes_details() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.open();
+    box.tap(250, 24);
+    box.wait(Screens::kContactTimeoutMs);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    box.open();
+    TEST_ASSERT_FALSE(box.screens.isInfoOpen());
+}
+
 // ---- Recording and review ----
 
 void test_middle_button_starts_recording() {
@@ -846,6 +921,10 @@ int main(int, char**) {
     RUN_TEST(test_contact_screen_left_alone_goes_back_to_the_list);
     RUN_TEST(test_contact_screen_waits_while_playing);
     RUN_TEST(test_removed_contact_screen_goes_back_to_the_list);
+    RUN_TEST(test_tapping_the_name_or_photo_opens_details_and_anything_closes_them);
+    RUN_TEST(test_details_show_their_time_sleep_and_message_counts);
+    RUN_TEST(test_details_say_a_different_day_there);
+    RUN_TEST(test_leaving_the_screen_closes_details);
     RUN_TEST(test_middle_button_starts_recording);
     RUN_TEST(test_recording_that_will_not_start_stays_on_the_contact);
     RUN_TEST(test_short_recording_is_thrown_away);

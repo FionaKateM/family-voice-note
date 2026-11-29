@@ -12,6 +12,7 @@
 #include "app/storage/Bin.h"
 #include "app/storage/Paths.h"
 #include "app/time/PosixTimeZone.h"
+#include "app/time/TimeChecks.h"
 #include "app/time/TimeZones.h"
 
 namespace fvb {
@@ -350,6 +351,93 @@ void Screens::drawContact() {
     }
     if (unreadBelow) {
         d.fillCircle(static_cast<int16_t>(kButtonX[2] + 18), static_cast<int16_t>(kButtonHintY - 18), 7, kRed);
+    }
+
+    if (infoOpen_) drawContactInfo(*view);
+}
+
+// The details pop-up, for grown-ups: their time, asleep or awake, and the
+// messages each way on this box.
+void Screens::drawContactInfo(const ContactView& view) {
+    Display& d = hw_.display;
+    const int16_t left = 14, top = 16, w = kWidth - 28, h = kHeight - 32, r = 12;
+
+    // A rounded panel with a light edge, over the conversation.
+    auto rounded = [&](int16_t x, int16_t y, int16_t ww, int16_t hh, int16_t rr, Colour c) {
+        d.fillRect(static_cast<int16_t>(x + rr), y, static_cast<int16_t>(ww - 2 * rr), hh, c);
+        d.fillRect(x, static_cast<int16_t>(y + rr), ww, static_cast<int16_t>(hh - 2 * rr), c);
+        d.fillCircle(static_cast<int16_t>(x + rr), static_cast<int16_t>(y + rr), rr, c);
+        d.fillCircle(static_cast<int16_t>(x + ww - rr - 1), static_cast<int16_t>(y + rr), rr, c);
+        d.fillCircle(static_cast<int16_t>(x + rr), static_cast<int16_t>(y + hh - rr - 1), rr, c);
+        d.fillCircle(static_cast<int16_t>(x + ww - rr - 1), static_cast<int16_t>(y + hh - rr - 1), rr, c);
+    };
+    rounded(left, top, w, h, r, kGrey);
+    rounded(static_cast<int16_t>(left + 2), static_cast<int16_t>(top + 2), static_cast<int16_t>(w - 4),
+            static_cast<int16_t>(h - 4), static_cast<int16_t>(r - 2), kBackground);
+
+    // Photo, name and where they are.
+    drawPhoto(view.contact, 54, 56, 26, view.asleep);
+    d.drawText(92, 38, view.contact.name, kWhite, 2);
+    const TimeZoneInfo* zone = timezones::find(view.contact.timezone);
+    if (zone != nullptr) d.drawText(92, 62, zone->city, kGrey, 1);
+
+    // The details, a label on the left and the answer on the right.
+    const bool timeKnown = hw_.clock.isTimeSet();
+    const int64_t now = timeKnown ? unixNow() : 0;
+    LocalTime theirs;
+    const bool theirTimeKnown = timeKnown && zone != nullptr && timezones::toLocal(view.contact.timezone, now, theirs);
+
+    std::string timeThere = "--:--";
+    if (theirTimeKnown) {
+        timeThere = formatHourMinute(theirs);
+        // A different day there from here: say which.
+        LocalTime here;
+        if (timezones::toLocal(storage_.settings.timezone(), now, here) && here.weekday != theirs.weekday) {
+            timeThere += " " + weekdayName(theirs.weekday).substr(0, 3);
+        }
+    }
+    // Asleep or awake in big print, and when that changes in small print after it.
+    std::string sleep = "Not known";
+    std::string sleepDetail;
+    if (theirTimeKnown) {
+        sleep = view.asleep ? "Asleep" : "Awake";
+        sleepDetail = view.asleep ? "up at " + formatHourMinute(view.contact.sleepEnd)
+                                  : "bedtime " + formatHourMinute(view.contact.sleepStart);
+    }
+
+    const auto messages = storage_.messages.messages(view.contact.number);
+    size_t received = 0, sent = 0, waiting = 0;
+    int64_t last = 0;
+    for (const auto& m : messages) {
+        if (m.direction == StoredMessage::Direction::Received) ++received;
+        else ++sent;
+        if (m.status == StoredMessage::Status::Waiting) ++waiting;
+        if (m.time > last) last = m.time;
+    }
+    std::string sentText = std::to_string(sent);
+    if (waiting > 0) sentText += ", " + std::to_string(waiting) + " waiting";
+
+    const struct {
+        const char* label;
+        std::string value;
+        std::string detail;  // small print after the value
+        Colour colour;
+    } rows[] = {
+        {"Time there", timeThere, "", kWhite},
+        {"Sleep", sleep, sleepDetail, view.asleep ? kGrey : kWhite},
+        {"Received", std::to_string(received), "", kWhite},
+        {"Sent", sentText, "", waiting > 0 ? kYellow : kWhite},
+        {"Last", messages.empty() ? std::string("None yet") : messageTimeText(last), "", kWhite},
+    };
+    int16_t y = 94;
+    for (const auto& row : rows) {
+        d.drawText(30, static_cast<int16_t>(y + 4), row.label, kGrey, 1);
+        d.drawText(104, y, row.value, row.colour, 2);
+        if (!row.detail.empty()) {
+            d.drawText(static_cast<int16_t>(104 + d.textWidth(row.value, 2) + 8), static_cast<int16_t>(y + 4), row.detail,
+                       kGrey, 1);
+        }
+        y = static_cast<int16_t>(y + 24);
     }
 }
 

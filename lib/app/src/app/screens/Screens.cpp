@@ -115,6 +115,7 @@ void Screens::handle(const InputEvent& event) {
 
 void Screens::show(Screen screen) {
     screen_ = screen;
+    infoOpen_ = false;
     screenSince_ = hw_.clock.millisSinceBoot();
     lastActivity_ = screenSince_;
     dirty_ = true;
@@ -234,6 +235,12 @@ void Screens::handleHome(const InputEvent& event) {
 // ---------------------------------------------------------------------------
 
 void Screens::handleContact(const InputEvent& event) {
+    // The details pop-up: anything closes it, and does nothing else.
+    if (infoOpen_) {
+        infoOpen_ = false;
+        dirty_ = true;
+        return;
+    }
     switch (event.type) {
         case InputEvent::Type::ButtonPress:
             if (event.button == Button::Left) scrollConversation(1);    // older
@@ -249,6 +256,10 @@ void Screens::handleContact(const InputEvent& event) {
         case InputEvent::Type::Tap:
             if (event.x < kBackIconRight && event.y < kTopIconsBottom) {
                 goHome();
+            } else if (event.y < kTopIconsBottom) {  // the name or photo
+                stopPlaying();
+                infoOpen_ = true;
+                dirty_ = true;
             } else if (insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) {
                 scrollConversation(1);
             } else if (insideCircle(event.x, event.y, kButtonX[2], kButtonHintY, kHintTapRadius)) {
