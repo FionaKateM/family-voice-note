@@ -62,9 +62,9 @@ void App::tick() {
     housekeeping_.tick(hw_.network.isConnected());
     int batteryLevel;
     if (housekeeping_.takeBatteryAlert(batteryLevel)) {
-        // The sound and LED pattern come with the device's audio and power
-        // work (tickets 2.6 and 2.8). Until then it's only logged.
-        hw_.log.info("Low battery sound and lights (" + std::to_string(batteryLevel) + "%)");
+        // The LED pattern comes with the power work (ticket 2.8).
+        hw_.log.info("Low battery sound (" + std::to_string(batteryLevel) + "%)");
+        screens_.queueSound(Sound::LowBattery);
     }
 }
 

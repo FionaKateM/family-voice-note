@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "app/audio/AlertSounds.h"
 #include "app/audio/OggOpus.h"
 #include "opus.h"
 #include "platform/core2/Core2Hardware.h"
@@ -21,7 +22,15 @@ namespace fvb {
 
 namespace {
 
+// The speaker mixes up to 8 channels, each with its own volume, under one main
+// volume. Voice notes (and the volume screen's beep) use one channel at the
+// voice volume, alert sounds another at the alert volume, so an alert never
+// changes a voice note's volume or the other way round. The main volume stays
+// at kMaxSpeakerVolume, the hearing safety cap, and applies to both.
+// Loudness goes with (main volume x channel volume) squared.
 constexpr uint8_t kChannel = 0;
+constexpr uint8_t kAlertChannel = 1;
+constexpr uint32_t kAlertRate = 24000;
 
 // Playing. Telegram voice notes are decoded at 24 kHz: plenty for a voice
 // through the Core2's small speaker, and half the work of 48 kHz.
@@ -49,9 +58,9 @@ constexpr uint8_t kM5TaskPriority = 3;
 constexpr uint8_t kM5TaskCore = 1;
 constexpr size_t kDmaBuffers = 16;  // about 85 ms of sound queued for the speaker
 
-// The highest speaker volume the box uses, and a fixed boost for voice notes,
-// which are recorded quietly. Placeholders until ticket 2.6 measures loudness
-// and sets the hearing safety cap properly.
+// The highest speaker volume the box uses (the main volume, never changed),
+// and a fixed boost for voice notes, which are recorded quietly. Placeholders
+// until ticket 2.6 measures loudness and sets the hearing safety cap properly.
 constexpr uint8_t kMaxSpeakerVolume = 255;
 constexpr int32_t kPlaybackGain = 2;
 
@@ -158,14 +167,39 @@ bool Core2Audio::begin() {
     M5.Mic.config(mic);
 
     const bool ok = M5.Speaker.begin();
+    M5.Speaker.setVolume(kMaxSpeakerVolume);
     setVolume(volume_);
     if (!ok) log_.error("Speaker didn't start");
+
+    // Alert sounds are made once and kept, because the speaker plays straight
+    // from them.
+    const Sound sounds[] = {Sound::NewMessage, Sound::LowBattery};
+    for (size_t i = 0; i < kAlertSoundCount; ++i) {
+        const auto samples = audio::makeAlertSound(sounds[i], kAlertRate);
+        auto* copy = static_cast<int16_t*>(bigAlloc(samples.size() * sizeof(int16_t)));
+        if (copy == nullptr) {
+            log_.error("Not enough memory for the alert sounds");
+            continue;
+        }
+        std::memcpy(copy, samples.data(), samples.size() * sizeof(int16_t));
+        alertSounds_[i] = copy;
+        alertLengths_[i] = samples.size();
+    }
     return ok;
 }
 
 void Core2Audio::setVolume(uint8_t percent) {
     volume_ = percent > 100 ? 100 : percent;
-    M5.Speaker.setVolume(static_cast<uint8_t>(volume_ * kMaxSpeakerVolume / 100));
+    M5.Speaker.setChannelVolume(kChannel, static_cast<uint8_t>(volume_ * 255 / 100));
+}
+
+void Core2Audio::playSound(Sound sound, uint8_t volumePercent) {
+    const size_t i = static_cast<size_t>(sound);
+    if (recording_.load() || volumePercent == 0 || i >= kAlertSoundCount || alertSounds_[i] == nullptr) return;
+    if (volumePercent > 100) volumePercent = 100;
+    if (!M5.Speaker.isEnabled() || !M5.Speaker.isRunning()) M5.Speaker.begin();
+    M5.Speaker.setChannelVolume(kAlertChannel, static_cast<uint8_t>(volumePercent * 255 / 100));
+    M5.Speaker.playRaw(alertSounds_[i], alertLengths_[i], kAlertRate, false, 1, kAlertChannel, true);
 }
 
 void Core2Audio::beep(uint16_t hz, uint32_t ms) {

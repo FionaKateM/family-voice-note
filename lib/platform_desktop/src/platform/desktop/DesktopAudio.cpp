@@ -8,6 +8,7 @@
 #include <cstring>
 #include <system_error>
 
+#include "app/audio/AlertSounds.h"
 #include "platform/desktop/Subprocess.h"
 
 namespace fvb {
@@ -84,6 +85,24 @@ void DesktopAudio::playbackCallback(void* self, uint8_t* stream, int length) {
         if (!audio->decoding_ && audio->playPosition_ >= audio->playSamples_.size()) audio->playing_ = false;
     }
     for (; i < wanted; ++i) out[i] = 0;  // silence while waiting, or when nothing is playing
+
+    // An alert sound is mixed in at its own volume, as on the device.
+    const auto& alert = audio->alertSamples_;
+    for (i = 0; i < wanted && audio->alertPosition_ < alert.size(); ++i) {
+        int32_t v = out[i] + alert[audio->alertPosition_++] * audio->alertVolume_ / 100;
+        if (v > 32767) v = 32767;
+        if (v < -32768) v = -32768;
+        out[i] = static_cast<int16_t>(v);
+    }
+}
+
+void DesktopAudio::playSound(Sound sound, uint8_t volumePercent) {
+    if (recording_ || volumePercent == 0 || !openOutput()) return;
+    auto samples = audio::makeAlertSound(sound, kPlaybackRate);
+    std::lock_guard<std::mutex> lock(playMutex_);
+    alertSamples_ = std::move(samples);
+    alertPosition_ = 0;
+    alertVolume_ = volumePercent > 100 ? 100 : volumePercent;
 }
 
 bool DesktopAudio::play(const std::string& path) {

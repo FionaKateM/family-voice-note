@@ -35,8 +35,14 @@ public:
     bool isRecording() const override { return !recording.empty(); }
     uint8_t inputLevel() const override { return level; }
     void beep(uint16_t, uint32_t) override { ++beepCount; }
+    void playSound(Sound sound, uint8_t volumePercent) override {
+        if (!recording.empty()) return;
+        sounds.push_back({sound, volumePercent});
+    }
 
     int beepCount = 0;
+    // Every alert sound asked for, with its volume, in order.
+    std::vector<std::pair<Sound, uint8_t>> sounds;
     std::string playing;
     std::string recording;
     uint8_t volume = 0;

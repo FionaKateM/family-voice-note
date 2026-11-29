@@ -455,7 +455,7 @@ void test_clear_out_waits_for_the_clock_then_runs_hourly() {
     TEST_ASSERT_FALSE(box.hasMessage(next));
 }
 
-void test_app_runs_housekeeping_and_logs_the_battery_sound() {
+void test_app_runs_housekeeping_and_plays_the_battery_sound() {
     FakeHardware hw;
     hw.clock.timeSet = true;
     hw.clock.unixSeconds = kNow;
@@ -467,7 +467,11 @@ void test_app_runs_housekeeping_and_logs_the_battery_sound() {
     app.tick();
 
     TEST_ASSERT_EQUAL(1, app.storage().jobs.size());
-    TEST_ASSERT_TRUE(hw.log.contains("Low battery sound and lights (10%)"));
+    TEST_ASSERT_TRUE(hw.log.contains("Low battery sound (10%)"));
+    app.tick();  // the screens play it on their next turn
+    TEST_ASSERT_EQUAL(1, hw.audio.sounds.size());
+    TEST_ASSERT_TRUE(hw.audio.sounds[0].first == Sound::LowBattery);
+    TEST_ASSERT_EQUAL(app.storage().settings.alertVolume(), hw.audio.sounds[0].second);
 }
 
 int main(int, char**) {
@@ -500,6 +504,6 @@ int main(int, char**) {
     RUN_TEST(test_unreadable_battery_is_ignored);
     RUN_TEST(test_battery_sound_waits_for_quiet_hours_to_end);
     RUN_TEST(test_clear_out_waits_for_the_clock_then_runs_hourly);
-    RUN_TEST(test_app_runs_housekeeping_and_logs_the_battery_sound);
+    RUN_TEST(test_app_runs_housekeeping_and_plays_the_battery_sound);
     return UNITY_END();
 }

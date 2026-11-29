@@ -45,6 +45,7 @@ public:
     void stopPlayback() override;
     bool isPlaying() const override;
     void setVolume(uint8_t percent) override { volume_ = percent > 100 ? 100 : percent; }
+    void playSound(Sound sound, uint8_t volumePercent) override;
 
     bool startRecording(const std::string& path) override;
     uint32_t stopRecording() override;
@@ -77,6 +78,11 @@ private:
     bool playing_ = false;
     std::thread decoder_;
     std::atomic<bool> cancelDecode_{false};
+
+    // An alert sound, mixed in over whatever is playing (guarded by playMutex_).
+    std::vector<int16_t> alertSamples_;
+    size_t alertPosition_ = 0;
+    int alertVolume_ = 0;
 
     // Recording. The sound callback adds samples; stopRecording turns them into an MP3.
     uint32_t input_ = 0;

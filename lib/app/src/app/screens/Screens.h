@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -52,6 +53,13 @@ namespace fvb {
 //              Review and confirm left alone for 2 minutes: binned, back to
 //              the contact's screen. Send and delete also go back there.
 //
+// Alert sounds (ticket 2.6): a chime when new voice notes arrive, at the
+// admin's alert volume. Notes that arrive together (found in the same check,
+// every kRefreshMs) get one chime. A chime waits while a voice note or the
+// review recording is playing, or while recording, then plays once it ends.
+// No chimes in quiet hours, and none are saved up for afterwards. The low
+// battery sound (from App) waits the same way, and also waits out quiet hours.
+//
 // Everything here runs from App::tick, so it shares the box's lock with the bot.
 class Screens {
 public:
@@ -90,6 +98,9 @@ public:
     static constexpr uint32_t kVolumeSlot = 0xFFFFFFFFu;
     static constexpr uint8_t kMinVolume = 10;
     static constexpr uint8_t kVolumeStep = 10;
+    // The least time between one alert sound starting and the next, so two
+    // never play over each other (each is under a second long).
+    static constexpr uint32_t kSoundGapMs = 1500;
 
     Screens(Hardware& hardware, Storage& storage) : hw_(hardware), storage_(storage) {}
 
@@ -99,6 +110,11 @@ public:
     // or recording ends, and redraws when needed.
     void tick();
     void handle(const InputEvent& event);
+    // Plays an alert sound at the alert volume as soon as nothing else is
+    // playing. A new message chime is dropped if it's quiet hours by then; the
+    // low battery sound waits for them to end. (New message chimes are queued
+    // by the screens themselves.)
+    void queueSound(Sound sound);
 
     // ---- For tests ----
     Screen screen() const { return screen_; }
@@ -162,6 +178,10 @@ private:
     void stopPlaying();
     void checkPlaybackEnded();
 
+    // ---- Alert sounds ----
+    void noteArrivals(uint32_t contact, const std::vector<StoredMessage>& messages);
+    void playWaitingSounds(uint64_t now);
+
     // ---- LEDs ----
     void updateLeds(uint64_t now);
 
@@ -222,6 +242,16 @@ private:
     // right, so the new item came in from the right; -1 left) and when it started.
     int slideDirection_ = 0;
     uint64_t slideStart_ = 0;
+
+    // The newest received message id seen for each contact, to spot new ones.
+    // Empty until the first look at the list, so messages already on the box
+    // at start-up don't chime.
+    std::map<uint32_t, uint32_t> newestReceived_;
+    bool arrivalsKnown_ = false;
+    bool newMessageSound_ = false;  // a chime is waiting
+    bool lowBatterySound_ = false;
+    bool soundPlayed_ = false;
+    uint64_t lastSoundAt_ = 0;
 
     // What the LEDs were last set to, so they're only sent when something changes.
     uint8_t ledMode_ = 0xff;

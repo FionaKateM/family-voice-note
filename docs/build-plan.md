@@ -50,7 +50,7 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **2.5 Real screens.** Includes an admin setting to turn swipes off (requirements section 12), built once the screens are settled. Built from what Fiona decides in testing: home, recording, review, history, unread, asleep, quiet hours, low battery and offline.
 
-**2.6 Audio polish.** Volume levels, levelling of quiet and loud voices, the hearing safety cap and chimes. The speaker has one volume control, so a chime must play at the alert volume and then put the voice volume back, without changing a message that's playing.
+**2.6 Audio polish.** Volume levels, levelling of quiet and loud voices, the hearing safety cap and chimes. Chimes done first (29 Nov): the speaker turned out to have separate channels with their own volumes, so alerts play on their own channel at the alert volume and nothing needs switching back. A chime waits for anything playing to finish; voice notes arriving together get one chime. The low battery sound plays too (its LED pattern is 2.8).
 
 **2.7 Updates for real.** Installing and rolling back on the device. Test it by publishing a deliberately broken version and checking the device recovers by itself.
 
