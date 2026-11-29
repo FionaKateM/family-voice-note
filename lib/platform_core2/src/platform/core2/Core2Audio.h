@@ -36,6 +36,7 @@ public:
     bool isPlaying() const override { return playing_.load(); }
     void setVolume(uint8_t percent) override;
     void beep(uint16_t hz, uint32_t ms) override;
+    void playSound(Sound sound, uint8_t volumePercent) override;
 
     bool startRecording(const std::string& path) override;
     uint32_t stopRecording() override;
@@ -65,6 +66,11 @@ private:
 
     Logger& log_;
     uint8_t volume_ = 70;
+
+    // Alert sounds, made at start-up, in PSRAM. Indexed by Sound.
+    static constexpr size_t kAlertSoundCount = 2;
+    int16_t* alertSounds_[kAlertSoundCount] = {};
+    size_t alertLengths_[kAlertSoundCount] = {};
 
     std::atomic<bool> playing_{false};
     std::atomic<bool> recording_{false};

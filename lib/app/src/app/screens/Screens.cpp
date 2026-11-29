@@ -1,6 +1,7 @@
 #include "app/screens/Screens.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include "app/screens/ScreenLayout.h"
 #include "app/storage/Paths.h"
@@ -54,7 +55,10 @@ void Screens::tick() {
         goHome();
     }
 
-    const bool listing = screen_ == Screen::Home || screen_ == Screen::NoContacts || screen_ == Screen::Contact;
+    // Not while recording or on review: the card is busy with the recording,
+    // and nothing can be chimed then anyway. New arrivals are found afterwards.
+    const bool listing = screen_ == Screen::Home || screen_ == Screen::NoContacts || screen_ == Screen::Contact ||
+                         screen_ == Screen::Volume;
     if (listing && now - lastRefresh_ >= kRefreshMs) {
         const uint32_t before = currentNumber_;
         reloadContacts();
@@ -64,6 +68,8 @@ void Screens::tick() {
         if (screen_ == Screen::Home && contacts_.empty()) show(Screen::NoContacts);
         dirty_ = true;
     }
+
+    playWaitingSounds(now);
 
     // The list slides as fast as the screen can be redrawn, then one last,
     // still frame with the badges back.
@@ -160,10 +166,18 @@ void Screens::reloadContacts() {
 
     const bool timeKnown = hw_.clock.isTimeSet();
     const int64_t nowUnix = timeKnown ? hw_.clock.unixTime() : 0;
-    for (const Contact& contact : storage_.people.contacts()) {
+    const auto everyone = storage_.people.contacts();
+    // Forget removed contacts, so a contact number used again starts afresh.
+    for (auto it = newestReceived_.begin(); it != newestReceived_.end();) {
+        const bool stillHere = std::any_of(everyone.begin(), everyone.end(),
+                                           [&](const Contact& c) { return c.number == it->first; });
+        it = stillHere ? std::next(it) : newestReceived_.erase(it);
+    }
+    for (const Contact& contact : everyone) {
         ContactView view;
         view.contact = contact;
         const auto messages = storage_.messages.messages(contact.number);
+        noteArrivals(contact.number, messages);
         view.hasMessages = !messages.empty();
         view.unread = static_cast<size_t>(std::count_if(messages.begin(), messages.end(), [](const StoredMessage& m) {
             return m.status == StoredMessage::Status::Unread;
@@ -172,6 +186,8 @@ void Screens::reloadContacts() {
         anyUnread_ = anyUnread_ || view.unread > 0;
         contacts_.push_back(view);
     }
+
+    arrivalsKnown_ = true;
 
     if (contacts_.empty()) {
         currentNumber_ = 0;
@@ -534,6 +550,53 @@ void Screens::checkPlaybackEnded() {
         hw_.log.info("Message " + std::to_string(playingMessage_) + " heard");
         reloadContacts();
     }
+}
+
+// ---------------------------------------------------------------------------
+// Alert sounds
+// ---------------------------------------------------------------------------
+
+void Screens::queueSound(Sound sound) {
+    if (sound == Sound::NewMessage) newMessageSound_ = true;
+    if (sound == Sound::LowBattery) lowBatterySound_ = true;
+}
+
+// Message ids per contact only go up and are never reused, so anything received
+// with a higher id than last time is new.
+void Screens::noteArrivals(uint32_t contact, const std::vector<StoredMessage>& messages) {
+    uint32_t newest = 0;
+    for (const auto& m : messages) {
+        if (m.direction == StoredMessage::Direction::Received && m.id > newest) newest = m.id;
+    }
+    const auto known = newestReceived_.find(contact);
+    const uint32_t before = known == newestReceived_.end() ? 0 : known->second;
+    if (arrivalsKnown_ && newest > before && !isQuietHours(storage_.settings, hw_.clock)) {
+        hw_.log.info("New message from contact " + std::to_string(contact) + ": chime");
+        newMessageSound_ = true;
+    }
+    newestReceived_[contact] = std::max(before, newest);
+}
+
+void Screens::playWaitingSounds(uint64_t now) {
+    if (!newMessageSound_ && !lowBatterySound_) return;
+    if (isQuietHours(storage_.settings, hw_.clock)) {
+        // Quiet hours started while it waited. A chime is dropped; the low
+        // battery sound waits for them to end (requirements section 5).
+        newMessageSound_ = false;
+        return;
+    }
+    const bool busy = playing_ != Playing::Nothing || hw_.audio.isPlaying() || hw_.audio.isRecording() ||
+                      screen_ == Screen::Recording;
+    if (busy) return;
+    if (soundPlayed_ && now - lastSoundAt_ < kSoundGapMs) return;
+
+    const Sound sound = lowBatterySound_ ? Sound::LowBattery : Sound::NewMessage;
+    (sound == Sound::LowBattery ? lowBatterySound_ : newMessageSound_) = false;
+    const uint8_t volume = storage_.settings.alertVolume();
+    if (volume == 0) return;  // an admin has turned alerts off
+    hw_.audio.playSound(sound, volume);
+    soundPlayed_ = true;
+    lastSoundAt_ = now;
 }
 
 // ---------------------------------------------------------------------------

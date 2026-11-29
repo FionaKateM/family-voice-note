@@ -56,7 +56,13 @@
 
 ### Sounds and lights
 
-- A chime for every new message, even if the LEDs are already pulsing (except during quiet hours).
+- A chime for every new message, even if the LEDs are already pulsing (except during quiet hours). (Ticket 2.6.)
+  - Voice notes that arrive together (found in the same check, about every 2 seconds) get one chime, so a box catching up after being offline doesn't chime ten times.
+  - A chime waits while a voice note or the child's own recording is playing, or while recording, then plays once it ends. It never plays over someone talking.
+  - None in quiet hours, and none saved up for when they end (the unread LEDs cover that).
+  - Played at the alert volume. An alert volume of 0 means no chime.
+  - The chime (two notes going up) and the low battery sound (three notes going down) are made in the code, not kept as sound files.
+  - The speaker mixes separate channels, each with its own volume: voice notes on one at the voice volume, alert sounds on another at the alert volume. So a chime never changes a voice note's volume. The speaker's main volume is the hearing safety cap and applies to both.
 - **Low battery** at 20%, 10% and 5%: a sound plus a distinct LED pattern. Admins also get a Telegram message. (Ticket 1.9.)
   - Each level alerts once. It can alert again once the battery has gone 5% above it, normally by being charged, so a wobbly reading doesn't repeat it. A restart doesn't repeat it either.
   - Nothing is sent while the box is plugged in. A box switched on at 8% gets one alert (for 10%), not two.

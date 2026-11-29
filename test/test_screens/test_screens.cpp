@@ -3,6 +3,7 @@
 
 #include <unity.h>
 
+#include <algorithm>
 #include <string>
 
 #include "app/Version.h"
@@ -995,6 +996,191 @@ void test_admin_volume_change_waits_for_the_next_message() {
     TEST_ASSERT_EQUAL(30, box.hw.audio.volume);  // the next one is quieter
 }
 
+// ---- Alert sounds (ticket 2.6) ----
+
+namespace {
+
+size_t chimes(const Box& box) {
+    return static_cast<size_t>(std::count_if(box.hw.audio.sounds.begin(), box.hw.audio.sounds.end(),
+                                             [](const auto& s) { return s.first == Sound::NewMessage; }));
+}
+
+// Puts the box in quiet hours: 14:00 to 15:00, and it's 14:32.
+void makeItQuietHours(Box& box) {
+    box.storage.settings.setTimezone("Europe/London");
+    box.storage.settings.setQuietHours(14 * 60, 15 * 60);
+}
+
+}  // namespace
+
+void test_no_chime_for_messages_already_on_the_box_at_start_up() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.start();
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, chimes(box));
+}
+
+void test_new_message_chimes_at_the_alert_volume_not_the_voice_volume() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.storage.settings.setAlertVolume(40);
+    box.storage.settings.setVoiceVolume(90);
+    box.start();
+    const uint8_t voiceBefore = box.hw.audio.volume;
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(1, box.hw.audio.sounds.size());
+    TEST_ASSERT_TRUE(box.hw.audio.sounds[0].first == Sound::NewMessage);
+    TEST_ASSERT_EQUAL(40, box.hw.audio.sounds[0].second);
+    TEST_ASSERT_EQUAL(voiceBefore, box.hw.audio.volume);  // the voice volume wasn't touched
+}
+
+void test_every_new_message_chimes_even_with_unread_ones_already() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    box.addUnread(granny);
+    box.start();
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    box.wait(Screens::kRefreshMs);
+    box.addUnread(grandad);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(2, chimes(box));
+}
+
+void test_messages_arriving_together_get_one_chime() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    box.start();
+    box.addUnread(granny);
+    box.addUnread(granny);
+    box.addUnread(grandad);
+    box.wait(Screens::kRefreshMs);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(1, chimes(box));
+}
+
+void test_sent_messages_do_not_chime() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.start();
+    box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Waiting);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, chimes(box));
+}
+
+void test_chime_waits_for_the_voice_note_playing_to_end() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.start();
+    box.open();
+    box.tapBubble(0);
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, chimes(box));  // not over the top of Granny
+    box.finishPlaying();
+    TEST_ASSERT_EQUAL(1, chimes(box));
+}
+
+void test_chime_waits_for_recording_and_review_playback_to_end() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.start();
+    box.open();
+    box.press(Button::Middle);  // record
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, chimes(box));
+    box.hw.files.writeFile(paths::kRecording, "mp3");
+    box.hw.audio.nextRecordingMs = 5000;
+    box.press(Button::Middle);  // stop: review
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
+    box.press(Button::Left);  // listen back
+    box.press(Button::Middle);  // send, back to Granny's screen, where it's found
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(1, chimes(box));
+}
+
+void test_chime_on_the_volume_screen_too() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.start();
+    box.press(Button::Left);
+    box.press(Button::Middle);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Volume);
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(1, chimes(box));
+}
+
+void test_no_chime_in_quiet_hours_and_none_saved_for_later() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    makeItQuietHours(box);
+    box.start();
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, chimes(box));
+    box.hw.clock.unixSeconds += 30 * 60;  // 15:02, quiet hours over
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, chimes(box));
+    TEST_ASSERT_EQUAL(1, box.unread(granny));  // it's still there, unread
+}
+
+void test_no_chime_when_the_alert_volume_is_0() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.storage.settings.setAlertVolume(0);
+    box.start();
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, box.hw.audio.sounds.size());
+}
+
+void test_low_battery_sound_plays_at_the_alert_volume() {
+    Box box;
+    box.addContact("Granny");
+    box.storage.settings.setAlertVolume(60);
+    box.start();
+    box.screens.queueSound(Sound::LowBattery);
+    box.wait(Screens::kFrameMs);
+    TEST_ASSERT_EQUAL(1, box.hw.audio.sounds.size());
+    TEST_ASSERT_TRUE(box.hw.audio.sounds[0].first == Sound::LowBattery);
+    TEST_ASSERT_EQUAL(60, box.hw.audio.sounds[0].second);
+}
+
+void test_low_battery_sound_waits_out_quiet_hours() {
+    Box box;
+    box.addContact("Granny");
+    makeItQuietHours(box);
+    box.start();
+    box.screens.queueSound(Sound::LowBattery);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, box.hw.audio.sounds.size());
+    box.hw.clock.unixSeconds += 30 * 60;
+    box.wait(Screens::kFrameMs);
+    TEST_ASSERT_EQUAL(1, box.hw.audio.sounds.size());
+}
+
+void test_two_sounds_waiting_play_one_after_the_other() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.start();
+    box.screens.queueSound(Sound::LowBattery);
+    box.addUnread(granny);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(1, box.hw.audio.sounds.size());  // not both at once
+    box.wait(Screens::kSoundGapMs);
+    TEST_ASSERT_EQUAL(2, box.hw.audio.sounds.size());
+}
+
 // ---- LEDs ----
 
 void test_leds_follow_the_voice_while_recording() {
@@ -1088,6 +1274,19 @@ int main(int, char**) {
     RUN_TEST(test_volume_rounds_an_admin_setting_to_a_step);
     RUN_TEST(test_volume_screen_closes_with_the_tick_the_arrow_or_a_swipe);
     RUN_TEST(test_admin_volume_change_waits_for_the_next_message);
+    RUN_TEST(test_no_chime_for_messages_already_on_the_box_at_start_up);
+    RUN_TEST(test_new_message_chimes_at_the_alert_volume_not_the_voice_volume);
+    RUN_TEST(test_every_new_message_chimes_even_with_unread_ones_already);
+    RUN_TEST(test_messages_arriving_together_get_one_chime);
+    RUN_TEST(test_sent_messages_do_not_chime);
+    RUN_TEST(test_chime_waits_for_the_voice_note_playing_to_end);
+    RUN_TEST(test_chime_waits_for_recording_and_review_playback_to_end);
+    RUN_TEST(test_chime_on_the_volume_screen_too);
+    RUN_TEST(test_no_chime_in_quiet_hours_and_none_saved_for_later);
+    RUN_TEST(test_no_chime_when_the_alert_volume_is_0);
+    RUN_TEST(test_low_battery_sound_plays_at_the_alert_volume);
+    RUN_TEST(test_low_battery_sound_waits_out_quiet_hours);
+    RUN_TEST(test_two_sounds_waiting_play_one_after_the_other);
     RUN_TEST(test_leds_follow_the_voice_while_recording);
     RUN_TEST(test_leds_pulse_when_something_is_unread_and_go_off_once_heard);
     return UNITY_END();
