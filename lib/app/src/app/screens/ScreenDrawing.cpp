@@ -280,8 +280,7 @@ void Screens::drawContact() {
 
     centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
 
-    // What the buttons do: back, record, play.
-    playTriangle(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
+    // What the buttons do: record, play. (Left is free for now.)
     recordIcon(d, kButtonX[1], kButtonHintY, 16);
     if (view->hasMessages) playTriangle(d, kButtonX[2], kButtonHintY, 12, true, kWhite);
 }

@@ -15,6 +15,9 @@ constexpr int16_t kHeight = 240;
 // drawn just above it, centred on these.
 constexpr int16_t kButtonX[3] = {53, 160, 267};
 constexpr int16_t kButtonHintY = 212;
+// On the contacts list the arrows and the open ring can be tapped too, as well
+// as pressing the button under them.
+constexpr int16_t kHintTapRadius = 26;
 
 // Home
 constexpr int16_t kPhotoX = 160;

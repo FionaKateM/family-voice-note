@@ -215,8 +215,15 @@ void Screens::handleHome(const InputEvent& event) {
             if (event.swipe == SwipeDirection::Right) moveContact(-1);
             break;
         case InputEvent::Type::Tap:
-            if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius)) {
+            if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius) ||
+                insideCircle(event.x, event.y, kButtonX[1], kButtonHintY, kHintTapRadius)) {
                 show(Screen::Contact);
+            } else if (contacts_.size() > 1 &&
+                       insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) {
+                moveContact(-1);
+            } else if (contacts_.size() > 1 &&
+                       insideCircle(event.x, event.y, kButtonX[2], kButtonHintY, kHintTapRadius)) {
+                moveContact(1);
             } else if (contacts_.size() > 2 &&
                        insideCircle(event.x, event.y, kSidePhotoLeftX, kPhotoY, kSidePhotoRadius)) {
                 moveContact(-1);
@@ -235,7 +242,7 @@ void Screens::handleHome(const InputEvent& event) {
 void Screens::handleContact(const InputEvent& event) {
     switch (event.type) {
         case InputEvent::Type::ButtonPress:
-            if (event.button == Button::Left) goHome();
+            // The left button is free for now: back is the arrow, top left.
             if (event.button == Button::Middle) startRecording();
             if (event.button == Button::Right) playForContact();
             break;

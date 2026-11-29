@@ -28,8 +28,8 @@
 
 ### Contacts
 
-- **The contacts list (home screen):** the current contact big in the middle with their photo, and the previous and next contacts smaller either side so the child can see where swiping goes. The list wraps round. Move by swiping, tapping a side contact, or with the left and right buttons. Tap the middle contact (or the middle button) to open them. Nothing plays or records from the list. (Decided on the device in ticket 2.5.)
-- **A contact's screen:** their photo in the same place, with play, record, history and a way back to the list. Recording, review and history all come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
+- **The contacts list (home screen):** the current contact big in the middle with their photo, and the previous and next contacts smaller either side so the child can see where swiping goes. The list wraps round. Move by swiping, tapping a side contact, tapping the arrows, or with the left and right buttons. Tap the middle contact (or the ring, or the middle button) to open them. Nothing plays or records from the list. (Decided on the device in ticket 2.5.)
+- **A contact's screen:** their photo in the same place, with play, record, history and a back arrow (top left) to the list. The buttons under the screen are only for things to do with that contact. Recording, review and history all come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
 - **Unread messages:** a badge on that contact's photo (a count on the middle one, a red dot on the side ones), and the LEDs pulse. On a contact's screen with unread messages, the play button pulses.
 - **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo shows they're asleep. The child can still send to them. It's up to the contact to silence their phone.
 

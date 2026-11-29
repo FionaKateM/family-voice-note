@@ -176,6 +176,20 @@ void test_tapping_the_side_contacts_moves_to_them() {
     TEST_ASSERT_EQUAL(c, box.screens.currentContact());
 }
 
+void test_list_arrows_and_ring_can_be_tapped() {
+    Box box;
+    const uint32_t a = box.addContact("Granny");
+    const uint32_t b = box.addContact("Grandad");
+    box.addContact("Auntie");
+    box.start();
+    box.tap(267, 212);  // right arrow
+    TEST_ASSERT_EQUAL(b, box.screens.currentContact());
+    box.tap(53, 212);  // left arrow
+    TEST_ASSERT_EQUAL(a, box.screens.currentContact());
+    box.tap(160, 212);  // the ring opens
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
+}
+
 void test_with_two_contacts_the_other_is_only_on_the_right() {
     Box box;
     const uint32_t a = box.addContact("Granny");
@@ -238,7 +252,7 @@ void test_list_only_moves_and_opens() {
     box.tap(kPhotoX, kPhotoY);  // opens, doesn't play
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
-    box.press(Button::Left);  // back
+    box.tap(20, 20);  // back
     box.press(Button::Middle);  // opens, doesn't record
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
     TEST_ASSERT_TRUE(box.hw.audio.recording.empty());
@@ -255,14 +269,13 @@ void test_opening_shows_the_contact_on_screen() {
     TEST_ASSERT_TRUE(box.hw.display.shows("Grandad"));
 }
 
-void test_back_to_the_list_three_ways() {
+void test_back_to_the_list_with_the_arrow_or_a_swipe_not_the_left_button() {
     Box box;
     box.addContact("Granny");
     box.start();
     box.open();
-    box.press(Button::Left);
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
-    box.open();
+    box.press(Button::Left);  // free for now
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
     box.tap(20, 20);  // the back arrow
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
     box.open();
@@ -613,7 +626,7 @@ void test_going_back_to_the_list_stops_playing_without_marking_heard() {
     box.open();
     box.tap(kPhotoX, kPhotoY);
     TEST_ASSERT_FALSE(box.hw.audio.playing.empty());
-    box.press(Button::Left);  // back
+    box.tap(20, 20);  // back
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
     TEST_ASSERT_EQUAL(1, box.unread(granny));
@@ -793,6 +806,7 @@ int main(int, char**) {
     RUN_TEST(test_no_contacts_screen_until_one_is_added);
     RUN_TEST(test_buttons_and_swipes_move_between_contacts_and_wrap_round);
     RUN_TEST(test_tapping_the_side_contacts_moves_to_them);
+    RUN_TEST(test_list_arrows_and_ring_can_be_tapped);
     RUN_TEST(test_with_two_contacts_the_other_is_only_on_the_right);
     RUN_TEST(test_swiping_up_no_longer_opens_history);
     RUN_TEST(test_new_contact_does_not_move_the_child_along);
@@ -800,7 +814,7 @@ int main(int, char**) {
     RUN_TEST(test_input_ignored_while_starting);
     RUN_TEST(test_list_only_moves_and_opens);
     RUN_TEST(test_opening_shows_the_contact_on_screen);
-    RUN_TEST(test_back_to_the_list_three_ways);
+    RUN_TEST(test_back_to_the_list_with_the_arrow_or_a_swipe_not_the_left_button);
     RUN_TEST(test_history_icon_opens_history_and_back_returns_to_the_contact);
     RUN_TEST(test_contact_screen_left_alone_goes_back_to_the_list);
     RUN_TEST(test_contact_screen_waits_while_playing);

@@ -25,12 +25,12 @@ namespace fvb {
 //
 //   Home       The contacts list, for choosing who to talk to. The current
 //              contact is big in the middle, the previous and next smaller
-//              either side. Left/Right, swipe, or tap a side contact: move.
-//              Middle, or tap the middle contact: open their screen. Nothing
-//              plays or records from here.
-//   Contact    One person. Left, or the back arrow (top left), or swipe right:
-//              back to the list. Middle: record. Right, or tap the photo or play
-//              button: play (the oldest unread message, otherwise the newest).
+//              either side. Left/Right, swipe, or tap a side contact or an
+//              arrow: move. Middle, or tap the middle contact or the ring:
+//              open their screen. Nothing plays or records from here.
+//   Contact    One person. The back arrow (top left), or swipe right: back to
+//              the list. The left button is free for now. Middle: record.
+//              Right, or tap the photo or play button: play (the oldest unread message, otherwise the newest).
 //              Press again to stop. Tap the list icon (top right): history.
 //              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
