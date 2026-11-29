@@ -207,6 +207,7 @@ void setup() {
     if (!files.begin()) logger.warning("No SD card found");
     leds.begin();
     audio.begin();
+    if (!display.begin(true)) logger.warning("No memory for the screen picture, so the screen will flicker");
 
     app.begin();  // reads setup.txt from the SD card, if there is one
     joinKnownWifi();

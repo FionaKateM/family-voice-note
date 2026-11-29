@@ -10,6 +10,7 @@
 #include "app/screens/ScreenLayout.h"
 #include "app/screens/Screens.h"
 #include "app/storage/Bin.h"
+#include "app/storage/Paths.h"
 #include "app/time/PosixTimeZone.h"
 #include "app/time/TimeZones.h"
 
@@ -164,6 +165,10 @@ void Screens::drawNoContacts() {
 
 void Screens::drawPhoto(const Contact& contact, int16_t cx, int16_t cy, int16_t radius, bool dimmed) {
     Display& d = hw_.display;
+    if (storage_.hasContactPhoto(contact.number) &&
+        d.drawPhoto(paths::contactPhoto(contact.number), cx, cy, radius, dimmed)) {
+        return;
+    }
     const size_t colours = sizeof(kContactColours) / sizeof(kContactColours[0]);
     const Colour colour = kContactColours[(contact.number + colours - 1) % colours];
     d.fillCircle(cx, cy, radius, dimmed ? dim(colour) : colour);

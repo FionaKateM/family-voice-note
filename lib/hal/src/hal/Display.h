@@ -9,9 +9,8 @@ namespace fvb {
 
 // The 320x240 screen. (0, 0) is the top left corner.
 //
-// Deliberately basic: enough shapes and text for the rough screens in ticket
-// 1.11. Ticket 2.5 decides whether this grows (photos, nicer fonts) or LVGL takes
-// over drawing.
+// Deliberately basic: shapes, text and round photos for the screens. Ticket
+// 2.5 decides whether this grows further (nicer fonts) or LVGL takes over drawing.
 class Display {
 public:
     virtual ~Display() = default;
@@ -37,6 +36,19 @@ public:
     // How wide drawText would make this text, in pixels. Used for centring.
     virtual int16_t textWidth(const std::string& text, uint8_t size = 2) const = 0;
     virtual int16_t textHeight(uint8_t size = 2) const = 0;
+
+    // Draws a JPEG photo from the SD card as a circle, cropped to fill it, with
+    // its centre at (centreX, centreY). Dimmed photos are drawn darker (asleep).
+    // False if this display can't draw photos or the file isn't a JPEG it can
+    // read; the screens then draw a coloured circle with an initial instead.
+    virtual bool drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) {
+        (void)path;
+        (void)centreX;
+        (void)centreY;
+        (void)radius;
+        (void)dimmed;
+        return false;
+    }
 
     // Sends everything drawn since the last present() to the screen.
     virtual void present() = 0;

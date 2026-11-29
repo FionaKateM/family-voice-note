@@ -2,7 +2,14 @@
 
 #include <Adafruit_NeoPixel.h>
 #include <M5Unified.h>
+#include <SD.h>
+#include <esp_heap_caps.h>
+#include <sys/stat.h>
 #include <sys/time.h>
+
+#include <cmath>
+
+#include "app/screens/JpegSize.h"
 
 namespace fvb {
 
@@ -63,6 +70,28 @@ bool Core2Power::isPluggedIn() const { return M5.Power.getVBUSVoltage() > 4000; 
 
 // ---- Display ----
 
+namespace {
+// Where drawing goes: the picture in memory if there is one, otherwise the screen.
+lgfx::LovyanGFX& target(void* canvas) {
+    if (canvas != nullptr) return *static_cast<M5Canvas*>(canvas);
+    return M5.Display;
+}
+}  // namespace
+
+bool Core2Display::begin(bool buffered) {
+    if (!buffered) return true;
+    BusLock lock;
+    auto* canvas = new M5Canvas(&M5.Display);
+    canvas->setPsram(true);
+    canvas->setColorDepth(16);
+    if (canvas->createSprite(M5.Display.width(), M5.Display.height()) == nullptr) {
+        delete canvas;
+        return false;
+    }
+    canvas_ = canvas;
+    return true;
+}
+
 uint16_t Core2Display::width() const {
     BusLock lock;
     return M5.Display.width();
@@ -85,49 +114,161 @@ void Core2Display::setBrightness(uint8_t percent) {
 
 void Core2Display::clear() {
     BusLock lock;
-    M5.Display.fillScreen(TFT_BLACK);
+    target(canvas_).fillScreen(TFT_BLACK);
 }
 
 static uint16_t toColour565(Colour c) { return M5.Display.color565(c.r, c.g, c.b); }
 
 void Core2Display::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, Colour colour) {
     BusLock lock;
-    M5.Display.fillRect(x, y, w, h, toColour565(colour));
+    target(canvas_).fillRect(x, y, w, h, toColour565(colour));
 }
 
 void Core2Display::fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) {
     BusLock lock;
-    M5.Display.fillCircle(centreX, centreY, radius, toColour565(colour));
+    target(canvas_).fillCircle(centreX, centreY, radius, toColour565(colour));
 }
 
 void Core2Display::fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                                 Colour colour) {
     BusLock lock;
-    M5.Display.fillTriangle(x0, y0, x1, y1, x2, y2, toColour565(colour));
+    target(canvas_).fillTriangle(x0, y0, x1, y1, x2, y2, toColour565(colour));
 }
 
 void Core2Display::drawText(int16_t x, int16_t y, const std::string& text, Colour colour, uint8_t size) {
     BusLock lock;
-    M5.Display.setTextColor(toColour565(colour));  // no background, so text can sit on shapes
-    M5.Display.setTextSize(size);
-    M5.Display.drawString(text.c_str(), x, y);
+    auto& gfx = target(canvas_);
+    gfx.setTextColor(toColour565(colour));  // no background, so text can sit on shapes
+    gfx.setTextSize(size);
+    gfx.drawString(text.c_str(), x, y);
 }
 
 int16_t Core2Display::textWidth(const std::string& text, uint8_t size) const {
     BusLock lock;
-    M5.Display.setTextSize(size);
-    return static_cast<int16_t>(M5.Display.textWidth(text.c_str()));
+    auto& gfx = target(canvas_);
+    gfx.setTextSize(size);
+    return static_cast<int16_t>(gfx.textWidth(text.c_str()));
 }
 
 int16_t Core2Display::textHeight(uint8_t size) const {
     BusLock lock;
-    M5.Display.setTextSize(size);
-    return static_cast<int16_t>(M5.Display.fontHeight());
+    auto& gfx = target(canvas_);
+    gfx.setTextSize(size);
+    return static_cast<int16_t>(gfx.fontHeight());
 }
 
 void Core2Display::present() {
-    // Drawing goes straight to the screen for now, so screens flicker as they're
-    // redrawn. Ticket 2.5 should draw to a buffer (an M5Canvas sprite) first.
+    if (canvas_ == nullptr) return;  // drawing already went straight to the screen
+    BusLock lock;
+    static_cast<M5Canvas*>(canvas_)->pushSprite(0, 0);
+}
+
+namespace {
+
+// Pixels outside the circle are this colour, and left out when the photo is
+// drawn. A pure magenta that no photo pixel will be after the circle is cut.
+constexpr uint16_t kTransparent = 0xF81F;
+
+// Makes a decoded, circle-cropped photo. Returns nullptr if the file can't be
+// read or isn't a JPEG the decoder understands (it can't do progressive ones).
+M5Canvas* makePhoto(const std::string& path, int16_t radius, bool dimmed) {
+    // Read the file into PSRAM.
+    uint8_t* data = nullptr;
+    size_t size = 0;
+    {
+        BusLock lock;
+        File f = SD.open(path.c_str(), FILE_READ);
+        if (!f) return nullptr;
+        size = f.size();
+        if (size > 0 && size < 512 * 1024) {
+            data = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (data != nullptr && f.read(data, size) != size) {
+                heap_caps_free(data);
+                data = nullptr;
+            }
+        }
+        f.close();
+    }
+    if (data == nullptr) return nullptr;
+
+    uint16_t w = 0, h = 0;
+    const int16_t diameter = static_cast<int16_t>(radius * 2);
+    auto* sprite = new M5Canvas(&M5.Display);
+    sprite->setPsram(true);
+    sprite->setColorDepth(16);
+    bool ok = jpegSize(data, size, w, h) && sprite->createSprite(diameter, diameter) != nullptr;
+    if (ok) {
+        sprite->fillSprite(TFT_BLACK);
+        // Scale so the shorter side fills the circle, and centre it: the photo
+        // is cropped, never squashed or shown with gaps.
+        const float scale = static_cast<float>(diameter) / (w < h ? w : h);
+        const int32_t offX = static_cast<int32_t>((w * scale - diameter) / 2);
+        const int32_t offY = static_cast<int32_t>((h * scale - diameter) / 2);
+        ok = sprite->drawJpg(data, size, 0, 0, diameter, diameter, offX, offY, scale, scale);
+    }
+    heap_caps_free(data);
+    if (!ok) {
+        delete sprite;
+        return nullptr;
+    }
+
+    // Asleep: darker.
+    if (dimmed) {
+        for (int16_t y = 0; y < diameter; ++y) {
+            for (int16_t x = 0; x < diameter; ++x) {
+                const uint16_t c = sprite->readPixel(x, y);
+                const uint8_t r = ((c >> 11) & 0x1F) * 2 / 5, g = ((c >> 5) & 0x3F) * 2 / 5, b = (c & 0x1F) * 2 / 5;
+                sprite->drawPixel(x, y, static_cast<uint16_t>((r << 11) | (g << 5) | b));
+            }
+        }
+    }
+    // Cut out the circle: everything outside it becomes transparent.
+    for (int16_t y = 0; y < diameter; ++y) {
+        const float dy = y + 0.5f - radius;
+        const float half = std::sqrt(std::max(0.0f, static_cast<float>(radius) * radius - dy * dy));
+        const int16_t left = static_cast<int16_t>(std::lround(radius - half));
+        const int16_t right = static_cast<int16_t>(std::lround(radius + half));
+        if (left > 0) sprite->fillRect(0, y, left, 1, kTransparent);
+        if (right < diameter) sprite->fillRect(right, y, diameter - right, 1, kTransparent);
+    }
+    return sprite;
+}
+
+}  // namespace
+
+bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) {
+    if (radius <= 0) return false;
+    const std::string key = path + "|" + std::to_string(radius) + (dimmed ? "|dim" : "");
+    struct stat st;
+    if (stat(("/sd" + path).c_str(), &st) != 0) return false;
+    const int64_t fileSize = st.st_size;
+
+    CachedPhoto* found = nullptr;
+    CachedPhoto* oldest = &photos_[0];
+    for (auto& p : photos_) {
+        if (p.key == key && p.sprite != nullptr) found = &p;
+        if (p.lastUsed < oldest->lastUsed) oldest = &p;
+    }
+    if (found != nullptr && found->fileSize != fileSize) {  // the photo has been replaced
+        delete static_cast<M5Canvas*>(found->sprite);
+        found->sprite = nullptr;
+        found->key.clear();
+        found = nullptr;
+    }
+    if (found == nullptr) {
+        M5Canvas* sprite = makePhoto(path, radius, dimmed);
+        if (sprite == nullptr) return false;
+        if (oldest->sprite != nullptr) delete static_cast<M5Canvas*>(oldest->sprite);
+        oldest->key = key;
+        oldest->fileSize = fileSize;
+        oldest->sprite = sprite;
+        found = oldest;
+    }
+    found->lastUsed = ++photoUses_;
+
+    BusLock lock;
+    static_cast<M5Canvas*>(found->sprite)->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+    return true;
 }
 
 // ---- Input ----
