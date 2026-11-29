@@ -29,6 +29,8 @@ namespace fvb {
 //   /volume [percent]        voice volume
 //   /alertvolume [percent]   chimes and alerts
 //   /maxrecording [seconds]  longest voice note, 10 to 900 seconds
+//   /quiettest <minutes>     pretends it's quiet hours with that long left, to
+//                            try the quiet hours screen during the day; /quiettest off
 //   /idledim [time]          how long before the box's screen dims, 30 seconds to
 //                            10 minutes, e.g. /idledim 90 or /idledim 2 min
 //   /keepmessages [days]     days before voice notes are removed, 0 to 3650 (0 is for ever)
@@ -81,6 +83,8 @@ private:
     std::string setTimezone(const std::string& zone);
 
     void sendLastDeleted(Context& ctx);
+    // /quiettest <minutes>: pretend it's quiet hours with that long left.
+    void quietTest(Context& ctx, const std::string& arg);
     // Asks every admin who hasn't chosen their copies, and hasn't been asked
     // yet. Runs from the bot's timer.
     void askAboutCopies(Context& ctx);

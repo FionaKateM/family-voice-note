@@ -901,6 +901,24 @@ void test_idle_dim_from_the_menu() {
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "dims after 45 seconds"));
 }
 
+void test_quiettest_command() {
+    say(kAdmin, "/quiettest 100");
+    TEST_ASSERT_TRUE_MESSAGE(contains(lastReply(kAdmin), "Pretending it's quiet hours until"), lastReply(kAdmin).c_str());
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "100 minutes from now"));
+    TEST_ASSERT_EQUAL(kNow + 100 * 60, storage->settings.pretendQuietUntil());
+    TEST_ASSERT_EQUAL(12 * 60, storage->settings.pretendQuietLength());  // tonight's quiet hours: 19:00 to 07:00
+    say(kAdmin, "/quiettest off");
+    TEST_ASSERT_EQUAL_STRING("Stopped pretending it's quiet hours.", lastReply(kAdmin).c_str());
+    TEST_ASSERT_EQUAL(0, storage->settings.pretendQuietUntil());
+    say(kAdmin, "/quiettest");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "for example /quiettest 100"));
+    say(kContact, "/quiettest 10");
+    TEST_ASSERT_EQUAL_STRING("Only admins can use /quiettest.", lastReply(kContact).c_str());
+    // Not in /help.
+    say(kAdmin, "/help");
+    TEST_ASSERT_FALSE(contains(lastReply(kAdmin), "/quiettest"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_settings_menu_is_for_admins_only);
@@ -944,5 +962,6 @@ int main() {
     RUN_TEST(test_asking_waits_until_telegram_can_be_reached);
     RUN_TEST(test_idle_dim_command);
     RUN_TEST(test_idle_dim_from_the_menu);
+    RUN_TEST(test_quiettest_command);
     return UNITY_END();
 }

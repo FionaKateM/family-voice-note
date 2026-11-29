@@ -57,6 +57,18 @@ public:
     uint16_t quietEnd() const;
     bool setQuietHours(uint16_t startMinutes, uint16_t endMinutes);
 
+    // Pretend quiet hours, for trying the quiet hours screen during the day
+    // (/quiettest). Kept in memory only, so a restart ends them. `untilUnix` is
+    // when they end (seconds since 1970, UTC); `lengthMinutes` how long they're
+    // taken to be in all, which decides when the countdown dots start. 0 for
+    // `untilUnix` stops pretending.
+    void pretendQuietHours(int64_t untilUnix, uint32_t lengthMinutes) {
+        pretendQuietUntil_ = untilUnix;
+        pretendQuietLength_ = lengthMinutes;
+    }
+    int64_t pretendQuietUntil() const { return pretendQuietUntil_; }
+    uint32_t pretendQuietLength() const { return pretendQuietLength_; }
+
     // Voice volume, 10 to 100 in steps of 10 (see app/audio/Volume.h). The
     // setter refuses anything under 10 or over 100, and rounds to a step (75
     // is saved as 80). Whatever is stored, the getter gives a valid volume.
@@ -91,6 +103,8 @@ private:
     bool saveWifi(const std::vector<WifiNetwork>& networks);
 
     SettingsStore& store_;
+    int64_t pretendQuietUntil_ = 0;
+    uint32_t pretendQuietLength_ = 0;
 };
 
 }  // namespace fvb

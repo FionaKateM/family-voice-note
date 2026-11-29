@@ -72,25 +72,31 @@ void unreadGlow(Display& d, int16_t cx, int16_t cy, int16_t radius) {
     }
 }
 
-// "Zzz" on top of an asleep contact's darkened photo, small, following the
-// inside of its bottom left edge: rising from the bottom towards the left,
-// the last letter biggest. Well away from the unread badge, top right.
-void sleepingLetters(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+// "Zzz": three letters rising up and to the left, the last biggest, centred
+// on (cx, cy). `scale` is in 82ths: 82 is the size on the big photo. The same
+// letters are on an asleep contact's photo and on the quiet hours screen.
+void zzz(Display& d, int16_t cx, int16_t cy, int scale) {
     struct Letter {
         const char* text;
-        int dx, dy;  // centre, in 82ths of the radius (the big photo's radius)
+        int dx, dy;  // centre, in 82ths of `scale`, from the middle of the three
         uint8_t size;
     };
-    // Each about 60/82 of the radius from the centre: 20, 45 and 70 degrees
-    // round from straight down, towards the left.
-    const Letter letters[] = {{"z", -20, 55, 2}, {"z", -42, 42, 2}, {"Z", -55, 20, 3}};
+    const Letter letters[] = {{"z", 19, 16, 2}, {"z", -3, 3, 2}, {"Z", -16, -19, 3}};
     for (const Letter& l : letters) {
-        const int scaled = (l.size * radius + 41) / 82;  // rounded, so 78 keeps the same sizes as 82
+        const int scaled = (l.size * scale + 41) / 82;  // rounded, so 78 keeps the same sizes as 82
         const uint8_t size = static_cast<uint8_t>(scaled > 1 ? scaled : 1);
-        const int16_t x = static_cast<int16_t>(cx + l.dx * radius / 82 - d.textWidth(l.text, size) / 2);
-        const int16_t y = static_cast<int16_t>(cy + l.dy * radius / 82 - d.textHeight(size) / 2);
+        const int16_t x = static_cast<int16_t>(cx + l.dx * scale / 82 - d.textWidth(l.text, size) / 2);
+        const int16_t y = static_cast<int16_t>(cy + l.dy * scale / 82 - d.textHeight(size) / 2);
         d.drawText(x, y, l.text, kWhite, size);
     }
+}
+
+// "Zzz" on top of an asleep contact's darkened photo, small, following the
+// inside of its bottom left edge (each letter about 60/82 of the radius from
+// the centre, 20, 45 and 70 degrees round from straight down). Well away from
+// the unread badge, top right.
+void sleepingLetters(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+    zzz(d, static_cast<int16_t>(cx - 39 * radius / 82), static_cast<int16_t>(cy + 39 * radius / 82), radius);
 }
 
 Colour dim(Colour c) { return Colour{static_cast<uint8_t>(c.r / 3), static_cast<uint8_t>(c.g / 3), static_cast<uint8_t>(c.b / 3)}; }
@@ -274,6 +280,13 @@ std::string Screens::messageTimeText(int64_t time) const {
 }
 
 void Screens::draw() {
+    // Quiet hours: dark, apart from the quiet hours screen after a tap.
+    if (quiet_) {
+        if (quietShownUntil_ == 0) return;
+        drawQuiet();
+        hw_.display.present();
+        return;
+    }
     // Dimmed: the holding screen, whatever is underneath it.
     if (dimmed_) {
         drawHolding();
@@ -317,6 +330,28 @@ void Screens::drawStarting() {
     centredText(d, kWidth / 2, 70, line, kWhite, size);
     centredText(d, kWidth / 2, 105, "voice box", kWhite, 2);
     centredText(d, kWidth / 2, 145, version, kGrey, 2);
+}
+
+// The quiet hours screen, shown for a few seconds after a tap or press during
+// quiet hours, dimmed: a big Zzz, the time the box works again, and in the
+// last part of quiet hours a row of dots that go out one by one.
+void Screens::drawQuiet() {
+    Display& d = hw_.display;
+    d.clear();
+    d.fillRect(0, 0, kWidth, kHeight, Colour{0, 0, 0});
+    zzz(d, kWidth / 2, 66, 130);
+    QuietHoursInfo info;
+    if (!quietHoursInfo(storage_.settings, hw_.clock, info)) return;
+    centredText(d, kWidth / 2, 118, formatHourMinute(info.endMinute), kWhite, 5);
+    const int lit = quietCountdownDots(info);
+    if (lit == 0) return;
+    const int16_t gap = 26, radius = 7;
+    const int16_t left = static_cast<int16_t>(kWidth / 2 - gap * (kQuietCountdownDots - 1) / 2);
+    for (int i = 0; i < kQuietCountdownDots; ++i) {
+        // Lit from the left; the rightmost goes out first.
+        const int16_t x = static_cast<int16_t>(left + gap * i);
+        d.fillCircle(x, 202, radius, i < lit ? kWhite : kDimGrey);
+    }
 }
 
 // The holding screen while dimmed: "<name>'s voice box", white on black,

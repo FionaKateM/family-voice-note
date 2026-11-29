@@ -1,5 +1,6 @@
 #include "app/time/TimeChecks.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "app/time/TimeZones.h"
@@ -23,9 +24,42 @@ bool deviceLocalTime(const DeviceSettings& settings, const Clock& clock, LocalTi
 }
 
 bool isQuietHours(const DeviceSettings& settings, const Clock& clock) {
+    QuietHoursInfo info;
+    return quietHoursInfo(settings, clock, info);
+}
+
+bool quietHoursInfo(const DeviceSettings& settings, const Clock& clock, QuietHoursInfo& out) {
+    if (!clock.isTimeSet()) return false;
+    const int64_t nowUnix = clock.unixTime();
+
+    // Pretending (/quiettest): until a given moment.
+    if (settings.pretendQuietUntil() > nowUnix) {
+        LocalTime until;
+        if (!timezones::toLocal(settings.timezone(), settings.pretendQuietUntil(), until)) return false;
+        out.endMinute = until.minuteOfDay();
+        out.minutesLeft = static_cast<uint32_t>((settings.pretendQuietUntil() - nowUnix + 59) / 60);
+        out.lengthMinutes = std::max(settings.pretendQuietLength(), out.minutesLeft);
+        return true;
+    }
+
     LocalTime now;
-    if (!deviceLocalTime(settings, clock, now)) return false;
-    return isWithinDailyHours(settings.quietStart(), settings.quietEnd(), now.minuteOfDay());
+    if (!timezones::toLocal(settings.timezone(), nowUnix, now)) return false;
+    const uint16_t start = settings.quietStart(), end = settings.quietEnd();
+    if (!isWithinDailyHours(start, end, now.minuteOfDay())) return false;
+    out.endMinute = end;
+    out.lengthMinutes = (end + kMinutesInDay - start) % kMinutesInDay;
+    // Whole minutes to go, counting the one we're in: at 06:59:30, 1 minute.
+    const uint32_t secondsLeft = ((end + kMinutesInDay - now.minuteOfDay()) % kMinutesInDay) * 60 - now.second;
+    out.minutesLeft = (secondsLeft + 59) / 60;
+    return true;
+}
+
+int quietCountdownDots(const QuietHoursInfo& info) {
+    const uint32_t countdown = std::min(info.lengthMinutes, kQuietCountdownMinutes);
+    if (countdown == 0 || info.minutesLeft > countdown) return 0;
+    // Each dot is a tenth of the countdown: lit while that much or more is left.
+    const int lit = static_cast<int>((info.minutesLeft * kQuietCountdownDots + countdown - 1) / countdown);
+    return std::max(1, std::min(kQuietCountdownDots, lit));
 }
 
 bool isContactAsleep(const Contact& contact, int64_t unixTime) {

@@ -24,8 +24,25 @@ bool deviceLocalTime(const DeviceSettings& settings, const Clock& clock, LocalTi
 
 // The child's quiet hours (section 5 of the requirements), in the box's timezone.
 // False when the time isn't known: better to be awake by mistake than to go dark
-// and silent by mistake.
+// and silent by mistake. Also true while /quiettest is pretending.
 bool isQuietHours(const DeviceSettings& settings, const Clock& clock);
+
+// Where the box is in tonight's quiet hours, for the quiet hours screen.
+struct QuietHoursInfo {
+    uint16_t endMinute = 0;      // when the box works again, minutes after midnight (local)
+    uint32_t minutesLeft = 0;    // until then, rounded up (at least 1)
+    uint32_t lengthMinutes = 0;  // how long they last in all
+};
+// False if it isn't quiet hours (or the time isn't known).
+bool quietHoursInfo(const DeviceSettings& settings, const Clock& clock, QuietHoursInfo& out);
+
+// The countdown on the quiet hours screen: in the last 3 hours (or all of
+// quiet hours, if they're shorter), 10 dots that go out one by one as the end
+// gets closer, one every 18 minutes (a tenth of the countdown). Returns how
+// many are lit, 1 to 10, or 0 when the countdown hasn't started yet.
+constexpr uint32_t kQuietCountdownMinutes = 3 * 60;
+constexpr int kQuietCountdownDots = 10;
+int quietCountdownDots(const QuietHoursInfo& info);
 
 // Whether it's within the contact's sleep hours in their own timezone, for the
 // asleep picture. False when the time or their timezone isn't known.

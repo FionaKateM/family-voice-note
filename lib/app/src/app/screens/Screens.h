@@ -8,6 +8,7 @@
 
 #include "app/audio/Volume.h"
 #include "app/storage/Storage.h"
+#include "app/time/TimeChecks.h"
 #include "hal/Hardware.h"
 
 namespace fvb {
@@ -65,6 +66,14 @@ namespace fvb {
 // or the one it was last on. A new message wakes it the same way (except in
 // quiet hours) and restarts the time.
 //
+// Quiet hours (ticket 2.12): the screen and LEDs are off, with no sounds, and
+// a new message doesn't light the screen. A tap or press shows the quiet hours
+// screen for kQuietScreenMs, dimmed: a Zzz, the time the box works again and,
+// near the end, a countdown of dots. Taps and presses then do nothing else.
+// Quiet hours wait for anything playing or recording to finish first. When
+// they end, the box comes back as it does from idle dim, the unread LEDs come
+// back on and any missed low battery sound plays.
+//
 // Unread messages (ticket 2.10): a red glow behind the photo of every contact
 // with unread messages, middle or side. The count badge is only on the middle
 // contact. Asleep: the photo is darkened with "Zzz" on top of it.
@@ -106,6 +115,10 @@ public:
     // dim time. Tune the dim level on the device.
     static constexpr uint8_t kScreenBrightness = 70;
     static constexpr uint8_t kDimBrightness = 15;
+    // How long the quiet hours screen shows after a tap or press.
+    static constexpr uint32_t kQuietScreenMs = 10 * 1000;
+    // How often to look at the clock for quiet hours starting and ending.
+    static constexpr uint32_t kQuietCheckMs = 1000;
     // A contact's screen left this long with nothing pressed or playing goes
     // back to the contacts list, so the box shows everyone when it's left alone.
     static constexpr uint32_t kContactTimeoutMs = 2 * 60 * 1000;
@@ -146,6 +159,9 @@ public:
     size_t conversationScroll() const { return scroll_; }
     bool isInfoOpen() const { return infoOpen_; }
     bool isDimmed() const { return dimmed_; }
+    bool isQuiet() const { return quiet_; }
+    // During quiet hours: whether the quiet hours screen is showing (otherwise dark).
+    bool isQuietScreenShowing() const { return quiet_ && quietShownUntil_ != 0; }
     // The centre of the nth bubble on screen, counting from the top. False if
     // there isn't one.
     bool bubbleCentre(size_t n, int16_t& x, int16_t& y) const {
@@ -174,6 +190,9 @@ private:
     void dimScreen();
     // Brightens the screen and goes where waking goes (see the top of this file).
     void wake();
+    void checkQuietHours(uint64_t now, bool busy);
+    void startQuietHours();
+    void endQuietHours();
     void reloadContacts();
     void moveContact(int step);
 
@@ -210,6 +229,7 @@ private:
     void draw();
     void drawStarting();
     void drawHolding();
+    void drawQuiet();
     void drawNoContacts();
     void drawHome();
     void drawListItem(int slot, float place, bool decorations);
@@ -242,6 +262,11 @@ private:
     uint64_t idleSince_ = 0;
     bool dimmed_ = false;
     bool arrivalWake_ = false;  // a new message has arrived: wake the screen
+    QuietHoursWatcher quietWatch_;
+    bool quiet_ = false;
+    uint64_t quietShownUntil_ = 0;  // the quiet hours screen is showing until then; 0 when dark
+    uint64_t lastQuietCheck_ = 0;
+    bool quietChecked_ = false;
     uint64_t lastRefresh_ = 0;
     uint64_t lastFrame_ = 0;
 
