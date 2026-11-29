@@ -232,6 +232,10 @@ void Bot::handle(const std::vector<Update>& updates) {
         if (!expired.empty()) log_.info(std::to_string(expired.size()) + " unfinished conversation(s) timed out");
         for (const auto& state : expired) timedOut(state, now);
     }
+    for (const auto& timer : timers_) {
+        Context ctx(*this);
+        timer(ctx);
+    }
 }
 
 void Bot::savePosition(int64_t nextUpdateId) {

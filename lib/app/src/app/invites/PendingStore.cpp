@@ -9,40 +9,56 @@ namespace fvb {
 namespace {
 constexpr const char* kPending = "pending";
 constexpr const char* kNextId = "pending_next";
-constexpr size_t kFixedFields = 10;
+// Lines from before ticket 2.9 have no version marker and 10 fixed fields.
+constexpr size_t kOldFixedFields = 10;
+constexpr const char* kVersion2 = "v2";
+constexpr size_t kFixedFields = 15;
 
-// One line per request: id, role, user, Telegram name, created, contact name,
-// timezone, sleep start, sleep end, photo, then (chat, message) pairs.
+// One line per request: "v2", id, role, kind, user, Telegram name, created,
+// reminded, contact number, contact name, timezone, sleep start, sleep end,
+// photo file ID, photo on card (0 or 1), then (chat, message, is photo) for
+// each admin message.
 std::string encode(const PendingApproval& p) {
-    std::vector<std::string> f = {std::to_string(p.id),
+    std::vector<std::string> f = {kVersion2,
+                                  std::to_string(p.id),
                                   std::to_string(static_cast<int>(p.role)),
+                                  std::to_string(static_cast<int>(p.kind)),
                                   std::to_string(p.userId),
                                   p.telegramName,
                                   std::to_string(p.createdAt),
+                                  std::to_string(p.remindedAt),
+                                  std::to_string(p.contactNumber),
                                   p.details.name,
                                   p.details.timezone,
                                   std::to_string(p.details.sleepStart),
                                   std::to_string(p.details.sleepEnd),
-                                  p.photoFileId};
+                                  p.photoFileId,
+                                  p.hasPhoto ? "1" : "0"};
     for (const auto& m : p.adminMessages) {
-        f.push_back(std::to_string(m.first));
-        f.push_back(std::to_string(m.second));
+        f.push_back(std::to_string(m.chatId));
+        f.push_back(std::to_string(m.messageId));
+        f.push_back(m.isPhoto ? "1" : "0");
     }
     return text::joinFields(f);
 }
 
-bool decode(const std::string& line, PendingApproval& p) {
-    const auto f = text::splitFields(line);
-    if (f.size() < kFixedFields || (f.size() - kFixedFields) % 2 != 0) return false;
+bool validSleep(int64_t minutes) { return minutes >= 0 && minutes < 24 * 60; }
+
+// A line saved before ticket 2.9, when only people joining waited for approval.
+bool decodeOld(const std::vector<std::string>& f, PendingApproval& p) {
+    // id, role, user, Telegram name, created, contact name, timezone, sleep
+    // start, sleep end, photo, then (chat, message) pairs. All were text messages.
+    if (f.size() < kOldFixedFields || (f.size() - kOldFixedFields) % 2 != 0) return false;
     uint64_t id = 0;
     int64_t role = 0, sleepStart = 0, sleepEnd = 0;
     if (!text::parseUint(f[0], id) || id == 0 || !text::parseInt(f[1], role) || role < 1 || role > 3 ||
         !text::parseInt(f[2], p.userId) || p.userId == 0 || !text::parseInt(f[4], p.createdAt) ||
-        !text::parseInt(f[7], sleepStart) || !text::parseInt(f[8], sleepEnd) || sleepStart < 0 ||
-        sleepStart >= 24 * 60 || sleepEnd < 0 || sleepEnd >= 24 * 60) {
+        !text::parseInt(f[7], sleepStart) || !text::parseInt(f[8], sleepEnd) || !validSleep(sleepStart) ||
+        !validSleep(sleepEnd)) {
         return false;
     }
     p.id = static_cast<uint32_t>(id);
+    p.kind = PendingApproval::Kind::Join;
     p.role = static_cast<InviteRole>(role);
     p.telegramName = f[3];
     p.details = Contact();
@@ -53,9 +69,45 @@ bool decode(const std::string& line, PendingApproval& p) {
     p.details.sleepEnd = static_cast<uint16_t>(sleepEnd);
     p.photoFileId = f[9];
     p.adminMessages.clear();
-    for (size_t i = kFixedFields; i + 1 < f.size(); i += 2) {
-        int64_t chat = 0, message = 0;
-        if (text::parseInt(f[i], chat) && text::parseInt(f[i + 1], message)) p.adminMessages.emplace_back(chat, message);
+    for (size_t i = kOldFixedFields; i + 1 < f.size(); i += 2) {
+        PendingApproval::AdminMessage m;
+        if (text::parseInt(f[i], m.chatId) && text::parseInt(f[i + 1], m.messageId)) p.adminMessages.push_back(m);
+    }
+    return true;
+}
+
+bool decode(const std::string& line, PendingApproval& p) {
+    const auto f = text::splitFields(line);
+    if (f.empty()) return false;
+    if (f[0] != kVersion2) return decodeOld(f, p);
+    if (f.size() < kFixedFields || (f.size() - kFixedFields) % 3 != 0) return false;
+    uint64_t id = 0, number = 0;
+    int64_t role = 0, kind = 0, sleepStart = 0, sleepEnd = 0;
+    if (!text::parseUint(f[1], id) || id == 0 || !text::parseInt(f[2], role) || role < 1 || role > 3 ||
+        !text::parseInt(f[3], kind) || kind < 0 || kind > 2 || !text::parseInt(f[4], p.userId) || p.userId == 0 ||
+        !text::parseInt(f[6], p.createdAt) || !text::parseInt(f[7], p.remindedAt) ||
+        !text::parseUint(f[8], number) || !text::parseInt(f[11], sleepStart) || !text::parseInt(f[12], sleepEnd) ||
+        !validSleep(sleepStart) || !validSleep(sleepEnd)) {
+        return false;
+    }
+    p.id = static_cast<uint32_t>(id);
+    p.role = static_cast<InviteRole>(role);
+    p.kind = static_cast<PendingApproval::Kind>(kind);
+    p.telegramName = f[5];
+    p.contactNumber = static_cast<uint32_t>(number);
+    p.details = Contact();
+    p.details.telegramId = p.userId;
+    p.details.name = f[9];
+    p.details.timezone = f[10];
+    p.details.sleepStart = static_cast<uint16_t>(sleepStart);
+    p.details.sleepEnd = static_cast<uint16_t>(sleepEnd);
+    p.photoFileId = f[13];
+    p.hasPhoto = f[14] == "1";
+    p.adminMessages.clear();
+    for (size_t i = kFixedFields; i + 2 < f.size(); i += 3) {
+        PendingApproval::AdminMessage m;
+        m.isPhoto = f[i + 2] == "1";
+        if (text::parseInt(f[i], m.chatId) && text::parseInt(f[i + 1], m.messageId)) p.adminMessages.push_back(m);
     }
     return true;
 }
@@ -88,7 +140,17 @@ bool PendingStore::find(uint32_t id, PendingApproval& out) const {
 
 bool PendingStore::findByUser(int64_t userId, PendingApproval& out) const {
     for (const auto& p : all()) {
-        if (p.userId == userId) {
+        if (p.userId == userId && p.kind == PendingApproval::Kind::Join) {
+            out = p;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PendingStore::findChange(int64_t userId, PendingApproval::Kind kind, PendingApproval& out) const {
+    for (const auto& p : all()) {
+        if (p.userId == userId && p.kind == kind) {
             out = p;
             return true;
         }
@@ -114,11 +176,11 @@ uint32_t PendingStore::save(PendingApproval request) {
     if (encode(request).size() + 1 > SettingsStore::kMaxValueLength) return 0;
 
     auto requests = all();
-    // A newer request from the same person for the same role replaces the old one.
+    // A newer request from the same person for the same thing replaces the old one.
     requests.erase(std::remove_if(requests.begin(), requests.end(),
                                   [&](const PendingApproval& p) {
-                                      return p.id == request.id ||
-                                             (p.userId == request.userId && p.role == request.role);
+                                      return p.id == request.id || (p.userId == request.userId &&
+                                                                    p.kind == request.kind && p.role == request.role);
                                   }),
                    requests.end());
     requests.push_back(request);

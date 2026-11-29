@@ -18,6 +18,7 @@ using telegram::MessageKind;
 
 namespace {
 constexpr const char* kApprovePrefix = "approve";
+constexpr const char* kAddContactPrefix = "addc";
 const char* kUseButtons = "Tap one of the buttons above, or send /cancel to stop.";
 const char* kButtonGone = "This button no longer works.";
 
@@ -47,12 +48,6 @@ std::string sleepHours(uint16_t start, uint16_t end) {
     if (start == end) return "none";
     return formatTimeOfDay(start) + " to " + formatTimeOfDay(end);
 }
-
-// The name to use for someone in a request: what the child calls a contact,
-// or the Telegram name of a monitor or admin.
-std::string requestLabel(const PendingApproval& p) {
-    return p.role == InviteRole::Contact ? p.details.name : p.telegramName;
-}
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -64,6 +59,8 @@ std::string requestLabel(const PendingApproval& p) {
 // profile (their Telegram profile picture, if they have one).
 
 class InviteFlows::ContactDetails : public ConversationType {
+    using ChangeResult = InviteFlows::ChangeResult;
+
 public:
     ContactDetails(InviteFlows& flows, bool setup) : flows_(flows), setup_(setup) {}
 
@@ -75,8 +72,13 @@ public:
         if (setup_) {
             state.set("ss", std::to_string(Contact::kDefaultSleepStart));
             state.set("se", std::to_string(Contact::kDefaultSleepEnd));
-            ctx.reply("Hello! You've been invited to send voice notes to " + child() +
-                      ". Setting up takes about a minute.");
+            if (isSelf(state)) {
+                ctx.reply("Let's add you to " + child() + "'s box, so " + child() +
+                          " can send you voice notes. It takes about a minute.");
+            } else {
+                ctx.reply("Hello! You've been invited to send voice notes to " + child() +
+                          ". Setting up takes about a minute.");
+            }
             askName(ctx, state);
             return Outcome::Continue;
         }
@@ -161,6 +163,8 @@ public:
 
 private:
     std::string child() const { return flows_.childName(); }
+    // An admin adding themselves from /addcontact, with no invite link.
+    static bool isSelf(const ConversationState& state) { return state.get("self") == "1"; }
 
     std::string currentSleep(const ConversationState& state) const {
         return sleepHours(sleepStart(state), sleepEnd(state));
@@ -175,8 +179,17 @@ private:
 
     std::string describe(const Contact& c) const {
         const bool hasPhoto = flows_.storage_.hasContactPhoto(c.number);
-        return "Name: " + c.name + "\nTime zone: " + timezonePicker::describe(c.timezone) +
-               "\nSleep hours: " + sleepHours(c.sleepStart, c.sleepEnd) + "\nPhoto: " + (hasPhoto ? "yes" : "none");
+        PendingApproval waiting;
+        std::string name = "Name: " + c.name;
+        if (flows_.pending_.findChange(c.telegramId, PendingApproval::Kind::Name, waiting)) {
+            name += " (" + waiting.details.name + " is waiting for approval)";
+        }
+        std::string photo = std::string("Photo: ") + (hasPhoto ? "yes" : "none");
+        if (flows_.pending_.findChange(c.telegramId, PendingApproval::Kind::Photo, waiting)) {
+            photo += " (a new one is waiting for approval)";
+        }
+        return name + "\nTime zone: " + timezonePicker::describe(c.timezone) +
+               "\nSleep hours: " + sleepHours(c.sleepStart, c.sleepEnd) + "\n" + photo;
     }
 
     // ---- Name ----
@@ -325,6 +338,15 @@ private:
     }
 
     Outcome submit(Context& ctx, ConversationState& state) {
+        if (isSelf(state)) {
+            Contact c;
+            c.telegramId = ctx.sender().userId;
+            c.name = state.get("name");
+            c.timezone = state.get("zone");
+            c.sleepStart = sleepStart(state);
+            c.sleepEnd = sleepEnd(state);
+            return flows_.addSelf(ctx, c, state.get("photo")) ? Outcome::Finished : Outcome::Continue;
+        }
         PendingApproval request;
         request.role = InviteRole::Contact;
         request.userId = ctx.sender().userId;
@@ -352,37 +374,49 @@ private:
             if (step == "name") askCountry(ctx, state);
             if (step == "country") askSleep(ctx, state);
             if (step == "sleep") askPhoto(ctx, state);
-            if (step == "photo") askNotice(ctx, state);
+            // An admin adding themselves has no need of the notice: they're a parent.
+            if (step == "photo") {
+                if (isSelf(state)) return submit(ctx, state);
+                askNotice(ctx, state);
+            }
             return Outcome::Continue;
         }
-        const bool saved = saveChange(ctx, state, step);
-        showMenu(ctx, state, saved ? "Saved. Anything else?" : "Sorry, I couldn't save that. Anything else?");
+        switch (saveChange(ctx, state, step)) {
+            case ChangeResult::Saved:
+                showMenu(ctx, state, "Saved. Anything else?");
+                break;
+            case ChangeResult::Waiting:
+                showMenu(ctx, state,
+                         "Thanks. " + child() + "'s parents need to approve your new " + step +
+                             " before it shows on " + child() + "'s box. I'll let you know when they have. "
+                             "Anything else?");
+                break;
+            case ChangeResult::Failed:
+                showMenu(ctx, state, "Sorry, I couldn't save that. Anything else?");
+                break;
+        }
         return Outcome::Continue;
     }
 
-    bool saveChange(Context& ctx, ConversationState& state, const std::string& step) {
+    ChangeResult saveChange(Context& ctx, ConversationState& state, const std::string& step) {
         Contact c;
         auto& people = flows_.storage_.people;
-        if (!people.findContactByTelegramId(ctx.sender().userId, c)) return false;
-        if (step == "name") c.name = state.get("name");
+        if (!people.findContactByTelegramId(ctx.sender().userId, c)) return ChangeResult::Failed;
+        // A name or photo is shown to the child, so it waits for an admin.
+        if (step == "name") return flows_.changeName(ctx, c, state.get("name"));
+        if (step == "photo") {
+            const std::string fileId = state.get("photo");
+            if (fileId.empty()) return ChangeResult::Saved;  // kept the one they had
+            return flows_.changePhoto(ctx, c, fileId);
+        }
         if (step == "country") c.timezone = state.get("zone");
         if (step == "sleep") {
             c.sleepStart = sleepStart(state);
             c.sleepEnd = sleepEnd(state);
         }
-        if (step == "photo") {
-            const std::string fileId = state.get("photo");
-            if (fileId.empty()) return true;  // kept the one they had
-            if (!ctx.telegram().downloadFile(fileId, paths::contactPhoto(c.number))) {
-                ctx.log().warning("Couldn't download a contact's new photo");
-                return false;
-            }
-            ctx.log().info("Contact " + std::to_string(c.number) + " changed their photo");
-            return true;
-        }
-        if (!people.updateContact(c)) return false;
+        if (!people.updateContact(c)) return ChangeResult::Failed;
         ctx.log().info("Contact " + std::to_string(c.number) + " changed their " + step);
-        return true;
+        return ChangeResult::Saved;
     }
 
     void showMenu(Context& ctx, ConversationState& state, const std::string& text) {
@@ -507,7 +541,7 @@ InviteFlows::InviteFlows(Bot& bot, Storage& storage, SettingsStore& store, Rando
     bot_.addConversation(*adminSetup_);
 
     bot_.addCommand("addcontact", Roles::kAdmin, "invite a family member to send voice notes",
-                    [this](Context& ctx, const std::string&) { makeInvite(ctx, InviteRole::Contact); });
+                    [this](Context& ctx, const std::string&) { addContact(ctx); });
     bot_.addCommand("addmonitor", Roles::kAdmin, "invite someone to get copies of voice notes",
                     [this](Context& ctx, const std::string&) { makeInvite(ctx, InviteRole::Monitor); });
     bot_.addCommand("addadmin", Roles::kAdmin, "invite another admin",
@@ -517,6 +551,9 @@ InviteFlows::InviteFlows(Bot& bot, Storage& storage, SettingsStore& store, Rando
 
     bot_.addButtons(kApprovePrefix, Roles::kAdmin,
                     [this](Context& ctx, const std::string& data) { onApproveButton(ctx, data); });
+    bot_.addButtons(kAddContactPrefix, Roles::kAdmin,
+                    [this](Context& ctx, const std::string& data) { onAddContactButton(ctx, data); });
+    bot_.addTimer([this](Context& ctx) { checkWaiting(ctx); });
     bot_.setStartLinkHandler([this](Context& ctx, const std::string& code) { return onStartLink(ctx, code); });
     bot_.setStrangerHandler([this](Context& ctx) { return onStranger(ctx); });
 }
@@ -611,6 +648,43 @@ void InviteFlows::makeInvite(Context& ctx, InviteRole role) {
     ctx.reply(forwarded);
 }
 
+bool InviteFlows::contactsFull(Context& ctx) {
+    if (storage_.people.contacts().size() < People::kMaxContacts) return false;
+    ctx.reply(childName() + "'s box already has " + std::to_string(People::kMaxContacts) +
+              " contacts, which is the most it can hold. Remove one before adding someone new.");
+    return true;
+}
+
+void InviteFlows::addContact(Context& ctx) {
+    if (ctx.sender().roles.isContact()) {
+        makeInvite(ctx, InviteRole::Contact);
+        return;
+    }
+    if (contactsFull(ctx)) return;
+    const std::string base = std::string(kAddContactPrefix) + ":";
+    const InlineKeyboard keyboard = {{InlineButton{"Me", base + "me"}, InlineButton{"Someone else", base + "other"}}};
+    ctx.reply("Add yourself, or invite someone else?", &keyboard);
+}
+
+void InviteFlows::onAddContactButton(Context& ctx, const std::string& data) {
+    if (data == "other") {
+        ctx.editButtonMessage("Inviting someone else.");
+        makeInvite(ctx, InviteRole::Contact);
+        return;
+    }
+    if (data != "me") {
+        ctx.popup(kButtonGone);
+        return;
+    }
+    if (ctx.sender().roles.isContact()) {
+        ctx.editButtonMessage("You're already a contact on " + childName() + "'s box. Send /me to change your details.");
+        return;
+    }
+    if (contactsFull(ctx)) return;
+    ctx.editButtonMessage("Adding you as a contact.");
+    ctx.startConversation(kContactSetup, {{"self", "1"}});
+}
+
 // ---------------------------------------------------------------------------
 // Opening a link, and people who come back later
 
@@ -703,150 +777,6 @@ void InviteFlows::setupTimedOut(const ConversationState& state, int64_t now) {
     if (!invites_.find(state.get("invite"), invite) || invite.userId != state.userId) return;
     invite.timedOutAt = now;
     invites_.save(invite);
-}
-
-// ---------------------------------------------------------------------------
-// Approval
-
-bool InviteFlows::submit(Context& ctx, PendingApproval request, const std::string& inviteCode) {
-    const uint32_t id = pending_.save(request);
-    if (id == 0) {
-        ctx.log().warning("Couldn't save a request for approval");
-        return false;
-    }
-    request.id = id;
-    invites_.remove(inviteCode);
-
-    const std::string child = childName();
-    const std::string who = request.role == InviteRole::Contact ? request.details.name : request.telegramName;
-    ctx.reply("Thanks" + (request.role == InviteRole::Contact ? ", " + who : std::string()) + "! " + child +
-              "'s parents now need to approve you. I'll message you as soon as they have.");
-
-    std::string text;
-    switch (request.role) {
-        case InviteRole::Contact:
-            text = who + " has finished setting up. Approve?\n\nTelegram name: " + request.telegramName +
-                   "\nTime zone: " + timezonePicker::describe(request.details.timezone) +
-                   "\nSleep hours: " + sleepHours(request.details.sleepStart, request.details.sleepEnd);
-            break;
-        case InviteRole::Monitor:
-            text = who + " wants to be a monitor and get copies of " + child + "'s voice notes. Approve?";
-            break;
-        case InviteRole::Admin:
-            text = who + " wants to be an admin of " + child + "'s box. Approve?";
-            break;
-    }
-    const std::string base = std::string(kApprovePrefix) + ":" + std::to_string(id) + ":";
-    const InlineKeyboard keyboard = {{InlineButton{"Yes", base + "y"}, InlineButton{"No", base + "n"}}};
-
-    for (const auto& admin : storage_.people.admins()) {
-        Message sent;
-        if (ctx.telegram().sendMessage(admin.telegramId, text, &keyboard, &sent)) {
-            request.adminMessages.emplace_back(admin.telegramId, sent.messageId);
-        } else {
-            ctx.log().warning("Couldn't ask an admin to approve someone");
-        }
-    }
-    pending_.save(request);
-    ctx.log().info(std::string("A new ") + toString(request.role) + " finished setting up and is waiting for approval");
-    return true;
-}
-
-void InviteFlows::onApproveButton(Context& ctx, const std::string& data) {
-    // data is "<id>:y" or "<id>:n"
-    const size_t colon = data.find(':');
-    uint64_t id = 0;
-    const std::string answer = colon == std::string::npos ? "" : data.substr(colon + 1);
-    PendingApproval request;
-    if (colon == std::string::npos || !text::parseUint(data.substr(0, colon), id) || (answer != "y" && answer != "n") ||
-        !pending_.find(static_cast<uint32_t>(id), request)) {
-        ctx.popup("This has already been answered.");
-        ctx.editButtonMessage("This has already been answered.");
-        return;
-    }
-
-    const std::string child = childName();
-    const std::string who = requestLabel(request);
-    const std::string approver = ctx.sender().firstName.empty() ? "An admin" : ctx.sender().firstName;
-    People& people = storage_.people;
-    const bool yes = answer == "y";
-
-    if (yes) {
-        bool added = false;
-        std::string welcome;
-        switch (request.role) {
-            case InviteRole::Contact: {
-                Contact existing;
-                if (people.findContactByTelegramId(request.userId, existing)) {
-                    added = true;  // already approved some other way
-                    break;
-                }
-                if (people.contacts().size() >= People::kMaxContacts) {
-                    ctx.popup("The box already has the most contacts it can hold. Remove one first.");
-                    return;
-                }
-                Contact c = request.details;
-                c.telegramId = request.userId;
-                const uint32_t number = people.addContact(c);
-                added = number != 0;
-                if (added && !request.photoFileId.empty() &&
-                    !ctx.telegram().downloadFile(request.photoFileId, paths::contactPhoto(number))) {
-                    ctx.log().warning("Couldn't download a new contact's photo");
-                    ctx.reply("I couldn't download " + who + "'s photo. They can send it again with /me.");
-                }
-                welcome = "You're all set. Send " + child +
-                          " a voice note any time.\n\nTo change your name, time zone, sleep hours or photo, send /me.";
-                break;
-            }
-            case InviteRole::Monitor:
-                if (!people.isMonitor(request.userId) && people.monitors().size() >= People::kMaxMonitors) {
-                    ctx.popup("The box already has the most monitors it can hold. Remove one first.");
-                    return;
-                }
-                added = people.addMonitor(Person{request.userId, request.details.name});
-                welcome = "You're all set. While monitoring is switched on, you'll get copies of " + child +
-                          "'s voice notes.";
-                if (storage_.settings.monitorMode() == MonitorMode::Off) welcome += " It's switched off at the moment.";
-                break;
-            case InviteRole::Admin:
-                if (!people.isAdmin(request.userId) && people.admins().size() >= People::kMaxAdmins) {
-                    ctx.popup("The box already has the most admins it can hold. Remove one first.");
-                    return;
-                }
-                added = people.addAdmin(Person{request.userId, request.details.name});
-                welcome = "You're now an admin of " + child + "'s box. Send /help to see what you can do.";
-                break;
-        }
-        if (!added) {
-            ctx.popup("Sorry, I couldn't save that. Try again in a minute.");
-            return;
-        }
-        if (!ctx.telegram().sendMessage(request.userId, welcome)) {
-            ctx.log().warning("Couldn't tell someone they'd been approved");
-        }
-    } else if (!ctx.telegram().sendMessage(request.userId, "Sorry, " + child + "'s parents didn't approve this.")) {
-        ctx.log().warning("Couldn't tell someone they weren't approved");
-    }
-
-    pending_.remove(request.id);
-    ctx.log().info(std::string(yes ? "Approved" : "Turned down") + " a new " + toString(request.role));
-
-    // Change every admin's "Approve?" message so nobody answers it twice. For a
-    // new admin this is also how the other admins are told.
-    std::string outcome;
-    if (yes && request.role == InviteRole::Admin) {
-        outcome = who + " is now an admin, approved by ";
-    } else {
-        outcome = who + (yes ? " was approved by " : " was turned down by ");
-    }
-    ctx.editButtonMessage(outcome + "you.");
-    ctx.popup(yes ? "Approved" : "Turned down");
-    for (const auto& m : request.adminMessages) {
-        if (m.first == ctx.sender().userId) continue;
-        if (!ctx.telegram().editMessageText(m.first, m.second, outcome + approver + ".")) {
-            ctx.log().warning("Couldn't update another admin's approval message");
-        }
-    }
 }
 
 }  // namespace fvb

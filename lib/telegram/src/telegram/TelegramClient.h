@@ -120,6 +120,22 @@ public:
     bool sendVoiceById(ChatId chatId, const std::string& fileId, const std::string& caption = "",
                        Message* sent = nullptr);
 
+    // ---- Photos ----
+
+    // Uploads a photo from the SD card, with an optional caption (up to 1024
+    // characters) and buttons. `sent->photos` holds the sizes Telegram made;
+    // the last one's file ID can be used to send it again without uploading.
+    bool sendPhotoFile(ChatId chatId, const std::string& sdPath, const std::string& caption = "",
+                       const InlineKeyboard* keyboard = nullptr, Message* sent = nullptr);
+    // Sends a photo Telegram already has.
+    bool sendPhotoById(ChatId chatId, const std::string& fileId, const std::string& caption = "",
+                       const InlineKeyboard* keyboard = nullptr, Message* sent = nullptr);
+    // Changes the caption and buttons of a photo the bot sent earlier (a photo
+    // has a caption, not text, so editMessageText doesn't work on it). Pass
+    // nullptr or an empty keyboard to remove the buttons.
+    bool editMessageCaption(ChatId chatId, int64_t messageId, const std::string& caption,
+                            const InlineKeyboard* keyboard = nullptr);
+
     // ---- Reactions ----
 
     // Puts an emoji reaction on a message (e.g. kListenedReaction). An empty
