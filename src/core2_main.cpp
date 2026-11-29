@@ -13,6 +13,12 @@
 // screen and SD card also share a lower-level lock (BusLock), so two tasks
 // never use that connection at once.
 //
+// Updates (ticket 2.7): see Core2FirmwareInstaller for installing and going
+// back. The update test build (pio run -e core2-updatetest) is this same file
+// with FVB_UPDATE_TEST defined: it looks for updates in a GitHub pre-release
+// that no real box ever looks at, and its version and any deliberate fault come
+// from build flags (see platformio.ini and docs/updates.md).
+//
 // Ticket 2.4 adds the full Wi-Fi setup (the setup hotspot when no known network
 // works). Until then the box tries its known networks at start-up and again
 // whenever Wi-Fi drops.
@@ -33,8 +39,20 @@
 #include "app/time/Location.h"
 #include "app/updates/Updates.h"
 #include "platform/core2/Core2Audio.h"
+#include "platform/core2/Core2FirmwareInstaller.h"
 #include "platform/core2/Core2Hardware.h"
 #include "telegram/TelegramClient.h"
+
+#if (defined(FVB_TEST_BREAK_CRASH) || defined(FVB_TEST_BREAK_CRASH_EARLY) || defined(FVB_TEST_BREAK_NO_TELEGRAM)) && \
+    !defined(FVB_UPDATE_TEST)
+#error "Deliberate faults are only for the core2-updatetest build"
+#endif
+
+// The Arduino framework normally tells the bootloader a new version is fine the
+// moment it starts. Returning true stops it, so the bootloader still goes back
+// if the new version crashes before setup() gets going; setup() then takes over
+// (Core2FirmwareInstaller::startUp).
+extern "C" bool verifyRollbackLater() { return true; }
 
 namespace {
 
@@ -61,7 +79,7 @@ fvb::Core2Input input;
 fvb::Core2SerialLogger logger;
 fvb::Core2Audio audio(logger);
 fvb::Core2Random random_;
-fvb::Core2PlaceholderFirmwareInstaller installer;
+fvb::Core2FirmwareInstaller installer(settings, logger);
 
 fvb::Hardware hardware{audio, display, files, settings, network, clock_, leds, power, input, logger};
 fvb::App app(hardware);
@@ -195,15 +213,35 @@ void logMemory(const char* when) {
 }  // namespace
 
 void setup() {
+    Serial.begin(115200);
+    if (!settings.begin()) logger.error("Internal memory (NVS) couldn't be opened");
+#ifdef FVB_TEST_BREAK_CRASH_EARLY
+    // Update test: crash before our own code can count starts, so only the
+    // bootloader can send the box back.
+    logger.error("UPDATE TEST: crashing on purpose before start-up checks");
+    delay(500);
+    abort();
+#endif
+    // As early as possible: is this a new version on trial? May go back to the
+    // previous version straight away.
+    installer.startUp();
+#ifdef FVB_TEST_BREAK_CRASH
+    logger.error("UPDATE TEST: crashing on purpose in 3 seconds");
+    delay(3000);
+    abort();
+#endif
+
     auto config = M5.config();
     M5.begin(config);
     fvb::core2UsePsramForTls();  // before any HTTPS
-    Serial.begin(115200);
 
     fvb::setDeviceDescription(fvb::core2Description());
     logger.info("Family Voice Box " + fvb::firmwareVersion() + " on " + fvb::deviceDescription());
 
-    if (!settings.begin()) logger.error("Internal memory (NVS) couldn't be opened");
+#ifdef FVB_UPDATE_TEST
+    logger.warning(std::string("UPDATE TEST BUILD: updates come from the \"") +
+                   fvb::ReleaseLocation::kUpdateTestTag + "\" pre-release. Type update to install from it.");
+#endif
     if (!files.begin()) logger.warning("No SD card found");
     leds.begin();
     audio.begin();
@@ -225,15 +263,24 @@ void setup() {
     inviteFlows = new fvb::InviteFlows(*bot, app.storage(), settings, random_);
     adminSettings = new fvb::AdminSettings(*bot, app.storage(), *inviteFlows, files, network, power);
     movedCountry = new fvb::MovedCountry(*bot, *telegramClient, app.storage(), settings, logger);
+#ifdef FVB_UPDATE_TEST
+    const fvb::ReleaseLocation releases = fvb::ReleaseLocation::updateTest();
+#else
+    const fvb::ReleaseLocation releases = fvb::ReleaseLocation::github();
+#endif
     updates = new fvb::Updates(*bot, *telegramClient, app.storage(), settings, clock_, logger, network, installer,
-                               fvb::ReleaseLocation::github());
+                               releases);
     adminSettings->setUpdateHandler([](fvb::Context& ctx) { updates->ask(ctx); });
     messaging = new fvb::Messaging(*bot, *sendClient, app.storage(), clock_, logger);
 
+#ifdef FVB_TEST_BREAK_NO_TELEGRAM
+    logger.error("UPDATE TEST: not starting Telegram on purpose");
+#else
     if (xTaskCreatePinnedToCore(telegramTask, "telegram", kTelegramStack, nullptr, kNetworkPriority, nullptr,
                                 kNetworkCore) != pdPASS) {
         logger.error("Couldn't start the Telegram task (not enough memory)");
     }
+#endif
     if (xTaskCreatePinnedToCore(sendingTask, "sending", kSendingStack, nullptr, kNetworkPriority, nullptr,
                                 kNetworkCore) != pdPASS) {
         logger.error("Couldn't start the sending task (not enough memory)");
@@ -241,11 +288,42 @@ void setup() {
     logMemory("at start");
 }
 
+#ifdef FVB_UPDATE_TEST
+// Update test: typing "update" into the serial monitor installs whatever is in
+// the update-test pre-release, as if the first admin had pressed Yes.
+void pollTestCommands() {
+    static std::string line;
+    while (Serial.available() > 0) {
+        const char c = static_cast<char>(Serial.read());
+        if (c != '\n' && c != '\r') {
+            if (line.size() < 32) line += c;
+            continue;
+        }
+        if (line == "update" && updates != nullptr) {
+            std::lock_guard<std::mutex> lock(boxLock);
+            const auto admins = app.storage().people.admins();
+            if (admins.empty()) {
+                logger.warning("UPDATE TEST: no admin to tell");
+            } else {
+                logger.info("UPDATE TEST: checking the update-test pre-release");
+                updates->checkAndInstall(admins.front().telegramId, "The update test");
+            }
+        }
+        line.clear();
+    }
+}
+#endif
+
 void loop() {
     {
         std::lock_guard<std::mutex> lock(boxLock);
         app.tick();
+        // A new version on trial goes back if it can't reach Telegram in time.
+        installer.tick(network.isConnected(), millis());
     }
+#ifdef FVB_UPDATE_TEST
+    pollTestCommands();
+#endif
     if (!network.isConnected() && millis() - lastWifiTryMs > kWifiRetryMs) joinKnownWifi();
 
     static uint32_t lastMemoryLogMs = 0;

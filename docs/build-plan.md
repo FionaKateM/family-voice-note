@@ -57,7 +57,7 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 - Levelling: voice notes and the child's recordings are evened out as they play or record, with a limiter so nothing clips (`lib/app/src/app/audio/Leveller.h`). It replaces the fixed doubling voice notes had before. The laptop build does the same.
 - Still to do: measure the cap on the box and set the number, then try levelling with real voice notes from quiet and loud senders.
 
-**2.7 Updates for real.** Installing and rolling back on the device. Test it by publishing a deliberately broken version and checking the device recovers by itself.
+**2.7 Updates for real.** Installing and rolling back on the device. Built on branch `ticket-2.7-updates`: the box installs into its spare app slot (the partition table didn't need changing) and goes back by itself if a new version keeps restarting or can't reach Telegram within 5 minutes of Wi-Fi; time offline doesn't count. Admins are told why, and that version isn't offered again. Tested on the device with a separate `core2-updatetest` build and a GitHub pre-release no real box looks at, not by publishing a broken version (details in `docs/updates.md`).
 
 **2.8 Power.** Battery level, charging detection and low battery alerts. Also the unplugged warning (on battery for 30 minutes) and the switching-off message at 3%, then a clean shutdown (section 4 of the requirements).
 

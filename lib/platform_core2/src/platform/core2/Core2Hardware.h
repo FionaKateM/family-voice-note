@@ -6,7 +6,6 @@
 // Core2Audio.h. Installing updates comes in ticket 2.7; until then it's a
 // placeholder.
 
-#include "hal/FirmwareInstaller.h"
 #include "hal/Hardware.h"
 #include "hal/Random.h"
 
@@ -224,27 +223,5 @@ public:
 // Which Core2 this is, for /status. The two hardware versions use different
 // power chips, which M5Unified tells apart. Call after M5.begin().
 std::string core2Description();
-
-// ---- Placeholders ----
-
-
-// Installing over the air comes in ticket 2.7 (using the ESP32's two app
-// slots and its automatic rollback). Until then it refuses, but restarting
-// works.
-class Core2PlaceholderFirmwareInstaller : public FirmwareInstaller {
-public:
-    bool begin(size_t, const std::string&, std::string& error) override {
-        error = "installing updates on the device isn't built yet";
-        return false;
-    }
-    bool write(const uint8_t*, size_t) override { return false; }
-    bool finish(std::string& error) override {
-        error = "installing updates on the device isn't built yet";
-        return false;
-    }
-    void abort() override {}
-    void restart() override;
-    void markGood() override {}
-};
 
 }  // namespace fvb

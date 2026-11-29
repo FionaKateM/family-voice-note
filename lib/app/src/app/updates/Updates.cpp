@@ -8,6 +8,8 @@
 #include "app/storage/TextRecord.h"
 #include "app/time/TimeChecks.h"
 #include "app/updates/Sha256.h"
+#include "app/updates/UpdateKeys.h"
+#include "app/updates/UpdateTrial.h"
 
 namespace fvb {
 
@@ -19,7 +21,7 @@ namespace {
 // NVS keys. 15 characters at most.
 constexpr const char* kLastCheckDay = "upd_day";  // the box's local date the daily check last worked, as days since 1970
 constexpr const char* kToldAbout = "upd_told";      // the version the daily check last told admins about
-constexpr const char* kInstalling = "upd_installing";  // see Updates::finish
+constexpr const char* kInstalling = updatekeys::kInstalling;  // see Updates::finish
 
 constexpr const char* kPrefix = "update";
 
@@ -105,6 +107,11 @@ ReleaseLocation ReleaseLocation::github() {
     return ReleaseLocation{base + "latest/download/firmware.json", base + "download/v{version}/firmware.bin"};
 }
 
+ReleaseLocation ReleaseLocation::updateTest() {
+    const std::string base = std::string("https://github.com/") + kRepo + "/releases/download/" + kUpdateTestTag + "/";
+    return ReleaseLocation{base + "firmware.json", base + "firmware.bin"};
+}
+
 ReleaseLocation ReleaseLocation::folder(const std::string& path) {
     std::string base = path;
     while (!base.empty() && base.back() == '/') base.pop_back();
@@ -135,6 +142,15 @@ void Updates::ask(Context& ctx) {
     }
     // The check itself happens in run(), so the box isn't held up waiting for
     // GitHub. The answer follows in a second or two.
+}
+
+void Updates::checkAndInstall(int64_t admin, const std::string& name) {
+    if (installRequested_ || installing_) return;
+    autoInstallFor_ = admin;
+    autoInstallName_ = name;
+    if (std::find(waitingForCheck_.begin(), waitingForCheck_.end(), admin) == waitingForCheck_.end()) {
+        waitingForCheck_.push_back(admin);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -186,14 +202,36 @@ void Updates::finish(const Task& task, const Result& result) {
             store_.setInt(kLastCheckDay, civil::daysFromDate(local.year, local.month, local.day));
         }
 
+        const int64_t autoInstall = autoInstallFor_;
+        autoInstallFor_ = 0;
+
         if (!result.newer) {
+            const std::string on = shown(firmwareVersion());
             for (int64_t admin : task.askedBy) {
-                client_.sendMessage(admin, "Already up to date (version " + shown(firmwareVersion()) + ").");
+                if (result.failedBefore) {
+                    client_.sendMessage(admin, "Version " + shown(result.release.version) +
+                                                   " didn't work on this box before, so it isn't offered. The box "
+                                                   "is on version " + on + ". A newer version will be offered when "
+                                                   "there is one.");
+                } else {
+                    client_.sendMessage(admin, "Already up to date (version " + on + ").");
+                }
             }
             return;
         }
 
         const std::string v = shown(result.release.version);
+        if (autoInstall != 0) {
+            // The update test build: straight to installing, as if Yes was pressed.
+            install_ = Task();
+            install_.kind = Task::Kind::Install;
+            install_.release = result.release;
+            install_.installer = autoInstall;
+            install_.installerName = autoInstallName_;
+            installRequested_ = true;
+            client_.sendMessage(autoInstall, "Update test: downloading version " + v + ".");
+            return;
+        }
         if (!task.askedBy.empty()) {
             hasOffer_ = true;
             offer_ = result.release;
@@ -256,9 +294,16 @@ void Updates::afterStart() {
         tellAdmins(who + " updated the box to version " + now + ".", asker);
         log_.info("Updated to " + now);
     } else {
-        tellAdmins("The update to version " + target + " didn't start properly, so the box went back to version " +
-                   now + " by itself. Everything else is as it was.");
-        log_.warning("The update to " + target + " didn't start; running " + now + " (was " + before + ")");
+        // The new version didn't work, so the box went back to this one. Don't
+        // offer it again.
+        store_.setString(updatekeys::kBadVersion, target);
+        const std::string why = UpdateTrial::reasonText(store_.getString(updatekeys::kWhyBack));
+        store_.remove(updatekeys::kWhyBack);
+        tellAdmins("The update to version " + target + " didn't work" + (why.empty() ? "" : " (" + why + ")") +
+                   ", so the box went back to version " + now + " by itself. Everything else is as it was. "
+                   "Version " + target + " won't be offered again; a newer version will be, when there is one.");
+        log_.warning("The update to " + target + " didn't work" + (why.empty() ? "" : " (" + why + ")") +
+                     "; running " + now + " (was " + before + ")");
     }
 }
 
@@ -274,6 +319,8 @@ bool Updates::dailyCheckDue() const {
 }
 
 std::string Updates::toldAbout() const { return store_.getString(kToldAbout); }
+
+std::string Updates::failedVersion() const { return store_.getString(updatekeys::kBadVersion); }
 
 Updates::Result Updates::check() {
     Result result;
@@ -299,6 +346,11 @@ Updates::Result Updates::check() {
     }
     result.ok = true;
     result.newer = version::isNewer(result.release.version, firmwareVersion());
+    const std::string failed = failedVersion();
+    if (result.newer && !failed.empty() && sameVersion(result.release.version, failed)) {
+        result.newer = false;
+        result.failedBefore = true;
+    }
     return result;
 }
 

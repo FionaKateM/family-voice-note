@@ -39,6 +39,11 @@ struct ReleaseLocation {
     // A folder on the laptop holding firmware.json and firmware.bin. For trying
     // updates on the desktop build without publishing a release.
     static ReleaseLocation folder(const std::string& path);
+    // The update test build only (core2-updatetest): one GitHub pre-release,
+    // tagged kUpdateTestTag, whose two files are swapped for each test. GitHub's
+    // "latest" never points at a pre-release, so no real box ever sees it.
+    static ReleaseLocation updateTest();
+    static constexpr const char* kUpdateTestTag = "update-test";
 };
 
 // Software updates (section 13 of the requirements).
@@ -56,7 +61,9 @@ struct ReleaseLocation {
 //    who said yes gets "Updated to 1.3" and the other admins are told who
 //    updated it.
 //  - If the new version didn't start properly and the box went back to the old
-//    one by itself, every admin is told.
+//    one by itself (UpdateTrial, ticket 2.7), every admin is told why and which
+//    version the box is on. That version is never offered again; a newer one
+//    is.
 //
 // Talking to GitHub is slow, so it's split up the same way as Messaging. From
 // the network loop:
@@ -105,6 +112,9 @@ public:
         // Check: whether `release` is newer than what's running. A repo with no
         // releases yet counts as up to date.
         bool newer = false;
+        // Check: the newest release is one that didn't work on this box before,
+        // so it isn't offered (`newer` is false).
+        bool failedBefore = false;
         Release release;
     };
 
@@ -115,6 +125,10 @@ public:
     // What /update and the Update button in /settings do: checks for a new
     // version and answers the admin in a second or two.
     void ask(Context& ctx);
+
+    // For the update test build only (core2-updatetest): checks for a new
+    // version and, if there is one, installs it as if `admin` had pressed Yes.
+    void checkAndInstall(int64_t admin, const std::string& name);
 
     Task prepare();
     Result run(const Task& task);
@@ -131,6 +145,8 @@ public:
     Result download(const Release& release);
     // The version admins were last told about by the daily check, or "".
     std::string toldAbout() const;
+    // A version that was installed and didn't work, so isn't offered, or "".
+    std::string failedVersion() const;
 
 private:
     void onButton(Context& ctx, const std::string& data);
@@ -151,6 +167,8 @@ private:
     bool hasOffer_ = false;
     Release offer_;  // the release last offered by /update
     bool installRequested_ = false;
+    int64_t autoInstallFor_ = 0;  // checkAndInstall
+    std::string autoInstallName_;
     bool installing_ = false;
     Task install_;
     uint64_t retryAtMs_ = 0;

@@ -14,6 +14,7 @@
 #include "app/Version.h"
 #include "app/bot/Bot.h"
 #include "app/updates/Sha256.h"
+#include "app/updates/UpdateKeys.h"
 #include "app/updates/Updates.h"
 #include "fakes/FakeTelegram.h"
 #include "fakes/Fakes.h"
@@ -318,6 +319,17 @@ static void test_github_location() {
     const ReleaseLocation folder = ReleaseLocation::folder("/tmp/test-release/");
     TEST_ASSERT_EQUAL_STRING("file:///tmp/test-release/firmware.json", folder.latestUrl.c_str());
     TEST_ASSERT_EQUAL_STRING("file:///tmp/test-release/firmware.bin", folder.firmwareUrl.c_str());
+
+    // The update test build: one pre-release, never "latest", so no real box
+    // can ever see what's put there.
+    const ReleaseLocation test = ReleaseLocation::updateTest();
+    TEST_ASSERT_EQUAL_STRING(
+        "https://github.com/FionaKateM/family-voice-note/releases/download/update-test/firmware.json",
+        test.latestUrl.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://github.com/FionaKateM/family-voice-note/releases/download/update-test/firmware.bin",
+        test.firmwareUrl.c_str());
+    TEST_ASSERT_TRUE(test.latestUrl.find("latest") == std::string::npos);
 }
 
 // ---------------------------------------------------------------------------
@@ -454,15 +466,110 @@ static void test_after_rollback_tells_every_admin() {
     runUpdates();
     net->sent.clear();
 
-    // The new firmware didn't start, so the old one is running again.
+    // The new firmware crashed before it could say why (the bootloader went
+    // back), so the old one is running again.
     restart();
     updates->afterStart();
-    const std::string expected = std::string("The update to version 9.1 didn't start properly, so the box went back to version ") +
-                                 kFirmwareVersion + " by itself. Everything else is as it was.";
+    const std::string expected = std::string("The update to version 9.1 didn't work, so the box went back to version ") +
+                                 kFirmwareVersion + " by itself. Everything else is as it was. Version 9.1 won't be "
+                                 "offered again; a newer version will be, when there is one.";
     TEST_ASSERT_EQUAL(1, net->to(kAdmin).size());
     TEST_ASSERT_EQUAL_STRING(expected.c_str(), net->to(kAdmin)[0].text.c_str());
     TEST_ASSERT_EQUAL_STRING(expected.c_str(), net->to(kOtherAdmin)[0].text.c_str());
     TEST_ASSERT_EQUAL(0, net->to(kContact).size());
+}
+
+static void londonTime(int days, int hour, int minute);
+
+// Installs `v`, then starts again on the old version, as after going back.
+// `why` is what the new version saved before going back ("" if it couldn't).
+static void installThenGoBack(const std::string& v, const std::string& why) {
+    publish(v);
+    say(kAdmin, "/update");
+    runUpdates();
+    press(kAdmin, "update:" + v + ":y");
+    runUpdates();
+    TEST_ASSERT_EQUAL(1, installer->restarts);
+    if (!why.empty()) hw->settings.setString(updatekeys::kWhyBack, why);
+    net->sent.clear();
+    restart();
+    updates->afterStart();
+}
+
+static void test_after_rollback_says_why() {
+    installThenGoBack("9.1", "telegram");
+    const std::string text = net->to(kOtherAdmin).at(0).text;
+    TEST_ASSERT_TRUE(text.find("The update to version 9.1 didn't work (it couldn't reach Telegram), so the box went "
+                               "back to version " + std::string(kFirmwareVersion)) == 0);
+    TEST_ASSERT_EQUAL_STRING("", hw->settings.getString(updatekeys::kWhyBack, "").c_str());  // said once
+
+    tearDown();
+    setUp();
+    installThenGoBack("9.1", "restarting");
+    TEST_ASSERT_TRUE(net->to(kAdmin).at(0).text.find("didn't work (it kept restarting)") != std::string::npos);
+}
+
+static void test_a_version_that_didnt_work_isnt_offered_again() {
+    installThenGoBack("9.1", "restarting");
+    TEST_ASSERT_EQUAL_STRING("9.1", updates->failedVersion().c_str());
+    net->sent.clear();
+
+    // /update: not offered, and says why.
+    say(kAdmin, "/update");
+    runUpdates();
+    const auto replies = net->to(kAdmin);
+    TEST_ASSERT_EQUAL(1, replies.size());
+    TEST_ASSERT_FALSE(replies[0].hasButtons);
+    TEST_ASSERT_EQUAL_STRING((std::string("Version 9.1 didn't work on this box before, so it isn't offered. The box "
+                                          "is on version ") + kFirmwareVersion +
+                              ". A newer version will be offered when there is one.").c_str(),
+                             replies[0].text.c_str());
+    // An old Yes button for it doesn't install it either.
+    press(kAdmin, "update:9.1:y");
+    TEST_ASSERT_TRUE(runUpdates() != Updates::Task::Kind::Install);
+
+    // The daily check doesn't announce it.
+    net->sent.clear();
+    hw->settings.remove("upd_told");
+    londonTime(1, 18, 0);
+    TEST_ASSERT_TRUE(runUpdates() == Updates::Task::Kind::Check);
+    TEST_ASSERT_EQUAL(0, net->sent.size());
+}
+
+static void test_a_newer_version_is_offered_after_one_that_didnt_work() {
+    installThenGoBack("9.1", "telegram");
+    publish("9.2");
+    net->sent.clear();
+    say(kAdmin, "/update");
+    runUpdates();
+    TEST_ASSERT_TRUE(net->to(kAdmin).at(0).hasButtons);
+    TEST_ASSERT_TRUE(net->to(kAdmin).at(0).text.find("Version 9.2 is available") == 0);
+}
+
+static void test_update_test_build_installs_without_a_button() {
+    publish("9.1");
+    updates->checkAndInstall(kAdmin, "The update test");
+    TEST_ASSERT_TRUE(runUpdates() == Updates::Task::Kind::Check);
+    TEST_ASSERT_EQUAL_STRING("Update test: downloading version 9.1.", net->to(kAdmin).back().text.c_str());
+    TEST_ASSERT_TRUE(runUpdates() == Updates::Task::Kind::Install);
+    TEST_ASSERT_TRUE(installer->finished);
+    TEST_ASSERT_EQUAL(1, installer->restarts);
+
+    // After restarting: the usual "Updated to", and the other admins are told who.
+    net->sent.clear();
+    setPretendFirmwareVersion("9.1");
+    restart();
+    updates->afterStart();
+    TEST_ASSERT_EQUAL_STRING("Updated to 9.1.", net->to(kAdmin).at(0).text.c_str());
+    TEST_ASSERT_EQUAL_STRING("The update test updated the box to version 9.1.", net->to(kOtherAdmin).at(0).text.c_str());
+}
+
+static void test_update_test_build_with_nothing_newer() {
+    publish(kFirmwareVersion);
+    updates->checkAndInstall(kAdmin, "The update test");
+    runUpdates();
+    TEST_ASSERT_TRUE(runUpdates() == Updates::Task::Kind::None);
+    TEST_ASSERT_EQUAL(0, installer->restarts);
 }
 
 static void test_damaged_download_isnt_installed() {
@@ -549,7 +656,7 @@ static void test_second_yes_while_installing() {
 
 // Sets the clock to hh:mm in London, `days` days after 21 September 2026.
 // London is on BST (UTC+1) all through these dates.
-static void londonTime(int days, int hour, int minute = 0) {
+static void londonTime(int days, int hour, int minute) {
     const int64_t midnightUtc = 1789948800;  // 21 September 2026, 00:00 UTC
     hw->clock.unixSeconds = midnightUtc + days * 86400 + (hour - 1) * 3600 + minute * 60;
 }
@@ -693,6 +800,11 @@ int main(int, char**) {
     RUN_TEST(test_yes_installs_and_restarts);
     RUN_TEST(test_after_restart_says_updated);
     RUN_TEST(test_after_rollback_tells_every_admin);
+    RUN_TEST(test_after_rollback_says_why);
+    RUN_TEST(test_a_version_that_didnt_work_isnt_offered_again);
+    RUN_TEST(test_a_newer_version_is_offered_after_one_that_didnt_work);
+    RUN_TEST(test_update_test_build_installs_without_a_button);
+    RUN_TEST(test_update_test_build_with_nothing_newer);
     RUN_TEST(test_damaged_download_isnt_installed);
     RUN_TEST(test_wrong_size_or_missing_download);
     RUN_TEST(test_installer_refusing);

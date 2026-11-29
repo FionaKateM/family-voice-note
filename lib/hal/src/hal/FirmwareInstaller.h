@@ -9,9 +9,10 @@ namespace fvb {
 // Installing new firmware (section 13 of the requirements).
 //
 // On the device this writes into the spare half of the ESP32's flash, then
-// switches over to it on the next restart. If the new firmware doesn't call
-// markGood() within a few minutes of starting, the device goes back to the old
-// one by itself (ticket 2.7). On the desktop build it's simulated: see
+// switches over to it on the next restart. If the new firmware keeps
+// restarting, or has Wi-Fi for five minutes without calling markGood(), the
+// device goes back to the old one by itself (ticket 2.7: UpdateTrial and
+// Core2FirmwareInstaller). On the desktop build it's simulated: see
 // DesktopFirmwareInstaller.
 //
 // The app checks the download's size and checksum before calling finish(), so
