@@ -8,6 +8,7 @@
 
 #include "hal/FirmwareInstaller.h"
 #include "hal/Hardware.h"
+#include "hal/Random.h"
 
 #include <string>
 #include <vector>
@@ -171,6 +172,13 @@ public:
     void setPixel(uint8_t index, Colour colour) override;
     void setAll(Colour colour) override;
     void show() override;
+};
+
+// The ESP32's hardware random number generator, for invite codes. Truly
+// random once Wi-Fi is on (it uses radio noise).
+class Core2Random : public Random {
+public:
+    uint32_t next() override;
 };
 
 // Which Core2 this is, for /status. The two hardware versions use different

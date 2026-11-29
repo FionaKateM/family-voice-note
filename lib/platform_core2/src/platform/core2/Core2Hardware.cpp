@@ -18,6 +18,10 @@ SemaphoreHandle_t busMutex() {
 BusLock::BusLock() { xSemaphoreTakeRecursive(busMutex(), portMAX_DELAY); }
 BusLock::~BusLock() { xSemaphoreGiveRecursive(busMutex()); }
 
+// ---- Random numbers ----
+
+uint32_t Core2Random::next() { return esp_random(); }
+
 // ---- Clock ----
 
 uint64_t Core2Clock::millisSinceBoot() const { return millis(); }
