@@ -53,5 +53,7 @@ jobs:
       - run: pio run -e core2
       - name: Build the hardware check
         run: pio run -e core2-check
+      - name: Build the screen demo
+        run: pio run -e core2-demo
       - name: Package a practice release (not published)
         run: scripts/make-release.sh .pio/build/core2/firmware.bin "$RUNNER_TEMP/release" --notes "CI check"
