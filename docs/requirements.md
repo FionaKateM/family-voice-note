@@ -41,8 +41,8 @@
 
 ### Review (after recording)
 
-- Listen back, send, re-record, delete.
-- Re-record and delete need a confirmation that works without reading. Both move the recording to the bin rather than deleting it.
+- Listen back, send, delete. (Re-record was taken out in ticket 2.5: delete, then record again.)
+- Delete needs a confirmation that works without reading. It moves the recording to the bin rather than deleting it.
 - Send saves the recording to the outbox and goes straight back to the contact's screen. Sending happens in the background.
 - Once sent, the child can't delete a message.
 - If review is left alone for 2 minutes (nothing pressed, nothing playing), the recording goes to the bin and the box returns to the contact's screen. A parent can still get it back with `/trash getlast`. (Decided in ticket 1.11; tune on the device.)
@@ -99,7 +99,7 @@
   - Recordings to one contact always arrive in the order the child sent them. A problem sending to one contact doesn't hold up the others.
   - If Telegram says a contact can't be reached (usually because they've blocked or stopped the bot), all admins are told once, and the box keeps trying every hour in case the contact starts the bot again. (Ticket 1.7.)
 - **Folders:** everything is stored by contact, with a small index file per contact so the conversation loads without scanning the card. A recording appears in the conversation as soon as the child presses Send, marked as waiting until Telegram has it.
-- **Bin:** deleted and re-recorded recordings go to a hidden bin, named with the date, time and contact. Anything older than 30 days is permanently removed. Recordings binned before the clock was ever set are kept, because their real age is unknown.
+- **Bin:** deleted recordings, and ones left on review, go to a hidden bin, named with the date, time and contact. Anything older than 30 days is permanently removed. Recordings binned before the clock was ever set are kept, because their real age is unknown.
 - **Limits:** up to 30 contacts, 10 admins and 10 monitors per device.
 - **Keeping messages:** messages older than a set number of days (default 60, 0 means keep forever) are removed from the device. They stay in Telegram on family members' phones. (Ticket 1.9.)
   - Messages the child hasn't heard yet, and recordings still waiting to send, are kept however old they are.

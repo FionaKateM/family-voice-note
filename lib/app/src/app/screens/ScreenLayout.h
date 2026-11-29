@@ -49,11 +49,8 @@ constexpr int16_t kBubbleMinWidth = 120;
 constexpr int16_t kBubbleMaxWidth = 230;
 constexpr uint32_t kBubbleFullWidthMs = 60000;  // a minute or longer gets the widest bubble
 
-// Review: the bottom strip is split into three, one per button. Re-record is
-// at the top left, in the bar (the name and photo are on the right).
+// Review: the bottom strip is split into three, one per button.
 constexpr int16_t kReviewActionsTop = 170;
-constexpr int16_t kRerecordRight = 90;  // tap area: top left corner
-constexpr int16_t kRerecordBottom = 70;
 
 // Confirm: bottom half, left is no, right is yes.
 constexpr int16_t kConfirmAnswersTop = 140;

@@ -16,8 +16,8 @@ namespace fvb {
 // ROUGH DRAFTS (ticket 1.11). These exist so the whole flow can be tried on the
 // laptop. The real look and controls are decided on the device in ticket 2.5.
 // The rules from section 4 of the requirements are the part to keep: recordings
-// under 2 seconds are thrown away, the time limit stops recording, re-record and
-// delete ask first and move the recording to the bin, Send goes to the outbox
+// under 2 seconds are thrown away, the time limit stops recording, delete asks
+// first and moves the recording to the bin, Send goes to the outbox
 // and straight back home, and playing a received message to the end marks it
 // heard.
 //
@@ -37,8 +37,8 @@ namespace fvb {
 //              oldest unheard message, so none are off the screen.
 //              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
-//   Review     Left: listen. Middle: send. Right: delete. Tap the icon at the
-//              top left: re-record.
+//   Review     Left: listen. Middle: send. Right: delete. (No re-record: delete,
+//              then record again.)
 //   Confirm    Right (tick): yes. Left or Middle (cross): no.
 //              Review and confirm left alone for 2 minutes: binned, back to
 //              the contact's screen. Send and delete also go back there.
@@ -53,7 +53,6 @@ public:
         Contact,  // one contact: their conversation, and record
         Recording,
         Review,
-        ConfirmRerecord,
         ConfirmDelete,
     };
 

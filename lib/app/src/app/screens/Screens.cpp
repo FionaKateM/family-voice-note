@@ -42,7 +42,7 @@ void Screens::tick() {
     checkPlaybackEnded();
 
     const bool reviewing =
-        screen_ == Screen::Review || screen_ == Screen::ConfirmDelete || screen_ == Screen::ConfirmRerecord;
+        screen_ == Screen::Review || screen_ == Screen::ConfirmDelete;
     if (reviewing && playing_ == Playing::Nothing && now - lastActivity_ >= kReviewTimeoutMs) {
         hw_.log.info("Recording left on review, moved to the bin");
         binRecording();
@@ -103,7 +103,6 @@ void Screens::handle(const InputEvent& event) {
         case Screen::Review:
             handleReview(event);
             break;
-        case Screen::ConfirmRerecord:
         case Screen::ConfirmDelete:
             handleConfirm(event);
             break;
@@ -342,15 +341,13 @@ void Screens::handleRecording(const InputEvent& event) {
 }
 
 void Screens::handleReview(const InputEvent& event) {
-    enum class Action { None, Listen, Send, Delete, Rerecord } action = Action::None;
+    enum class Action { None, Listen, Send, Delete } action = Action::None;
     if (event.type == InputEvent::Type::ButtonPress) {
         if (event.button == Button::Left) action = Action::Listen;
         if (event.button == Button::Middle) action = Action::Send;
         if (event.button == Button::Right) action = Action::Delete;
     } else if (event.type == InputEvent::Type::Tap) {
-        if (event.x < kRerecordRight && event.y < kRerecordBottom) {
-            action = Action::Rerecord;
-        } else if (event.y >= kReviewActionsTop) {
+        if (event.y >= kReviewActionsTop) {
             const Action byThird[3] = {Action::Listen, Action::Send, Action::Delete};
             action = byThird[third(event.x)];
         }
@@ -372,10 +369,6 @@ void Screens::handleReview(const InputEvent& event) {
         case Action::Delete:
             stopPlaying();
             show(Screen::ConfirmDelete);
-            break;
-        case Action::Rerecord:
-            stopPlaying();
-            show(Screen::ConfirmRerecord);
             break;
     }
 }
@@ -412,14 +405,8 @@ void Screens::handleConfirm(const InputEvent& event) {
     if (no) {
         show(Screen::Review);
     } else if (yes) {
-        const bool rerecord = screen_ == Screen::ConfirmRerecord;
         binRecording();
-        if (rerecord) {
-            startRecording();
-            if (screen_ != Screen::Recording) goToContact();  // the mic wouldn't start
-        } else {
-            goToContact();
-        }
+        goToContact();
     }
 }
 

@@ -529,22 +529,6 @@ void test_confirm_by_tapping_tick_and_cross() {
     TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
 }
 
-void test_rerecord_asks_first_then_bins_and_records_again() {
-    Box box;
-    box.addContact("Granny");
-    box.start();
-    box.open();
-    box.record(4000);
-    box.tap(30, 24);  // re-record icon, top left
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::ConfirmRerecord);
-    TEST_ASSERT_TRUE(box.hw.audio.recording.empty());
-
-    box.press(Button::Right);
-    TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Recording);
-    TEST_ASSERT_EQUAL_STRING(paths::kRecording, box.hw.audio.recording.c_str());
-}
-
 void test_review_left_alone_is_binned() {
     Box box;
     box.addContact("Granny");
@@ -875,7 +859,6 @@ int main(int, char**) {
     RUN_TEST(test_delete_asks_first_and_no_goes_back);
     RUN_TEST(test_delete_yes_moves_recording_to_bin);
     RUN_TEST(test_confirm_by_tapping_tick_and_cross);
-    RUN_TEST(test_rerecord_asks_first_then_bins_and_records_again);
     RUN_TEST(test_review_left_alone_is_binned);
     RUN_TEST(test_review_timer_restarts_on_input_and_waits_for_playback);
     RUN_TEST(test_question_left_unanswered_is_binned_too);

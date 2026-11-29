@@ -106,15 +106,6 @@ void tickMark(Display& d, int16_t cx, int16_t cy, int16_t half, Colour colour) {
     thickLine(d, cx - half / 3, cy + half * 2 / 3, cx + half, cy - half * 2 / 3, half / 2.5f, colour);
 }
 
-// Re-record: an orange ring round a record dot.
-void rerecordIcon(Display& d, int16_t cx, int16_t cy, int16_t radius, Colour background) {
-    d.fillCircle(cx, cy, radius, kOrange);
-    d.fillCircle(cx, cy, radius - 5, background);
-    d.fillCircle(cx, cy, radius / 2, kRed);
-    d.fillTriangle(cx + radius - 10, cy - radius - 2, cx + radius + 6, cy - radius + 8, cx + radius - 8, cy - radius + 14,
-                   kOrange);
-}
-
 void binIcon(Display& d, int16_t cx, int16_t cy, int16_t radius) {
     // A bin, white on red: a lid with a handle, and a body that narrows at the bottom.
     d.fillCircle(cx, cy, radius, kRed);
@@ -180,7 +171,6 @@ void Screens::draw() {
         case Screen::Contact: drawContact(); break;
         case Screen::Recording: drawRecording(); break;
         case Screen::Review: drawReview(); break;
-        case Screen::ConfirmRerecord:
         case Screen::ConfirmDelete: drawConfirm(); break;
     }
     hw_.display.present();
@@ -433,7 +423,6 @@ void Screens::drawReview() {
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
     if (const ContactView* view = current()) drawHeader(*view, kPanel, false);
-    rerecordIcon(d, 30, kBarPhotoY, 20, kPanel);  // top left, in the bar
 
     // The recording, drawn as bars with its length under them. Not a real
     // waveform: just something to look at. They move while it plays back.
@@ -465,12 +454,8 @@ void Screens::drawConfirm() {
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
     if (const ContactView* view = current()) drawHeader(*view, kPanel, false);
 
-    // What's being asked about, with a question mark.
-    if (screen_ == Screen::ConfirmDelete) {
-        binIcon(d, kWidth / 2 - 24, 112, 40);
-    } else {
-        rerecordIcon(d, kWidth / 2 - 24, 112, 40, kBackground);
-    }
+    // What's being asked about: delete, with a question mark.
+    binIcon(d, kWidth / 2 - 24, 112, 40);
     d.drawText(kWidth / 2 + 32, 90, "?", kWhite, 4);
 
     // No on the left (grey, so it doesn't look like delete), yes on the right.
