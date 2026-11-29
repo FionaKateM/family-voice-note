@@ -902,6 +902,19 @@ void test_volume_opens_from_the_list_and_changes_in_steps_with_a_beep() {
     TEST_ASSERT_TRUE(box.hw.display.shows("60%"));
 }
 
+void test_volume_on_the_box_never_changes_the_alert_volume() {
+    Box box;
+    box.addContact("Granny");
+    box.storage.settings.setAlertVolume(40);  // an admin's choice
+    box.start();
+    box.press(Button::Left);
+    box.press(Button::Middle);
+    for (int i = 0; i < 12; ++i) box.press(Button::Right);
+    for (int i = 0; i < 12; ++i) box.press(Button::Left);
+    TEST_ASSERT_EQUAL(10, box.storage.settings.voiceVolume());
+    TEST_ASSERT_EQUAL(40, box.storage.settings.alertVolume());  // untouched
+}
+
 void test_volume_stops_at_10_and_100() {
     Box box;
     box.addContact("Granny");
@@ -1048,6 +1061,7 @@ int main(int, char**) {
     RUN_TEST(test_opens_at_the_oldest_unheard_message);
     RUN_TEST(test_after_sending_the_newest_messages_show);
     RUN_TEST(test_volume_opens_from_the_list_and_changes_in_steps_with_a_beep);
+    RUN_TEST(test_volume_on_the_box_never_changes_the_alert_volume);
     RUN_TEST(test_volume_stops_at_10_and_100);
     RUN_TEST(test_volume_rounds_an_admin_setting_to_a_step);
     RUN_TEST(test_volume_screen_closes_with_the_tick_the_arrow_or_a_swipe);
