@@ -2,7 +2,14 @@
 
 #include <Adafruit_NeoPixel.h>
 #include <M5Unified.h>
+#include <SD.h>
+#include <esp_heap_caps.h>
+#include <sys/stat.h>
 #include <sys/time.h>
+
+#include <cmath>
+
+#include "app/screens/JpegSize.h"
 
 namespace fvb {
 
@@ -154,6 +161,114 @@ void Core2Display::present() {
     if (canvas_ == nullptr) return;  // drawing already went straight to the screen
     BusLock lock;
     static_cast<M5Canvas*>(canvas_)->pushSprite(0, 0);
+}
+
+namespace {
+
+// Pixels outside the circle are this colour, and left out when the photo is
+// drawn. A pure magenta that no photo pixel will be after the circle is cut.
+constexpr uint16_t kTransparent = 0xF81F;
+
+// Makes a decoded, circle-cropped photo. Returns nullptr if the file can't be
+// read or isn't a JPEG the decoder understands (it can't do progressive ones).
+M5Canvas* makePhoto(const std::string& path, int16_t radius, bool dimmed) {
+    // Read the file into PSRAM.
+    uint8_t* data = nullptr;
+    size_t size = 0;
+    {
+        BusLock lock;
+        File f = SD.open(path.c_str(), FILE_READ);
+        if (!f) return nullptr;
+        size = f.size();
+        if (size > 0 && size < 512 * 1024) {
+            data = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            if (data != nullptr && f.read(data, size) != size) {
+                heap_caps_free(data);
+                data = nullptr;
+            }
+        }
+        f.close();
+    }
+    if (data == nullptr) return nullptr;
+
+    uint16_t w = 0, h = 0;
+    const int16_t diameter = static_cast<int16_t>(radius * 2);
+    auto* sprite = new M5Canvas(&M5.Display);
+    sprite->setPsram(true);
+    sprite->setColorDepth(16);
+    bool ok = jpegSize(data, size, w, h) && sprite->createSprite(diameter, diameter) != nullptr;
+    if (ok) {
+        sprite->fillSprite(TFT_BLACK);
+        // Scale so the shorter side fills the circle, and centre it: the photo
+        // is cropped, never squashed or shown with gaps.
+        const float scale = static_cast<float>(diameter) / (w < h ? w : h);
+        const int32_t offX = static_cast<int32_t>((w * scale - diameter) / 2);
+        const int32_t offY = static_cast<int32_t>((h * scale - diameter) / 2);
+        ok = sprite->drawJpg(data, size, 0, 0, diameter, diameter, offX, offY, scale, scale);
+    }
+    heap_caps_free(data);
+    if (!ok) {
+        delete sprite;
+        return nullptr;
+    }
+
+    // Asleep: darker.
+    if (dimmed) {
+        for (int16_t y = 0; y < diameter; ++y) {
+            for (int16_t x = 0; x < diameter; ++x) {
+                const uint16_t c = sprite->readPixel(x, y);
+                const uint8_t r = ((c >> 11) & 0x1F) * 2 / 5, g = ((c >> 5) & 0x3F) * 2 / 5, b = (c & 0x1F) * 2 / 5;
+                sprite->drawPixel(x, y, static_cast<uint16_t>((r << 11) | (g << 5) | b));
+            }
+        }
+    }
+    // Cut out the circle: everything outside it becomes transparent.
+    for (int16_t y = 0; y < diameter; ++y) {
+        const float dy = y + 0.5f - radius;
+        const float half = std::sqrt(std::max(0.0f, static_cast<float>(radius) * radius - dy * dy));
+        const int16_t left = static_cast<int16_t>(std::lround(radius - half));
+        const int16_t right = static_cast<int16_t>(std::lround(radius + half));
+        if (left > 0) sprite->fillRect(0, y, left, 1, kTransparent);
+        if (right < diameter) sprite->fillRect(right, y, diameter - right, 1, kTransparent);
+    }
+    return sprite;
+}
+
+}  // namespace
+
+bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) {
+    if (radius <= 0) return false;
+    const std::string key = path + "|" + std::to_string(radius) + (dimmed ? "|dim" : "");
+    struct stat st;
+    if (stat(("/sd" + path).c_str(), &st) != 0) return false;
+    const int64_t fileSize = st.st_size;
+
+    CachedPhoto* found = nullptr;
+    CachedPhoto* oldest = &photos_[0];
+    for (auto& p : photos_) {
+        if (p.key == key && p.sprite != nullptr) found = &p;
+        if (p.lastUsed < oldest->lastUsed) oldest = &p;
+    }
+    if (found != nullptr && found->fileSize != fileSize) {  // the photo has been replaced
+        delete static_cast<M5Canvas*>(found->sprite);
+        found->sprite = nullptr;
+        found->key.clear();
+        found = nullptr;
+    }
+    if (found == nullptr) {
+        M5Canvas* sprite = makePhoto(path, radius, dimmed);
+        if (sprite == nullptr) return false;
+        if (oldest->sprite != nullptr) delete static_cast<M5Canvas*>(oldest->sprite);
+        oldest->key = key;
+        oldest->fileSize = fileSize;
+        oldest->sprite = sprite;
+        found = oldest;
+    }
+    found->lastUsed = ++photoUses_;
+
+    BusLock lock;
+    static_cast<M5Canvas*>(found->sprite)->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+    return true;
 }
 
 // ---- Input ----

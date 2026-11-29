@@ -76,8 +76,21 @@ public:
     int16_t textWidth(const std::string& text, uint8_t size = 2) const override;
     int16_t textHeight(uint8_t size = 2) const override;
     void present() override;
+    bool drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) override;
 
 private:
+    // A photo already decoded and cropped to a circle, so redrawing the home
+    // screen every second doesn't decode the JPEG every time.
+    struct CachedPhoto {
+        std::string key;     // path, size and dimmed
+        int64_t fileSize = 0;  // to notice when the photo is replaced
+        void* sprite = nullptr;  // an M5Canvas
+        uint32_t lastUsed = 0;
+    };
+    static constexpr int kPhotoCacheSize = 6;
+    CachedPhoto photos_[kPhotoCacheSize];
+    uint32_t photoUses_ = 0;
+
     void* canvas_ = nullptr;  // an M5Canvas, kept out of this header
     uint8_t brightness_ = 70;
 };
