@@ -40,12 +40,20 @@ constexpr size_t kWriteChunk = 16 * 1024;     // MP3 bytes gathered before writi
 
 // minimp3 keeps about 16 KB on the stack while decoding.
 constexpr uint32_t kTaskStack = 24 * 1024;
-constexpr UBaseType_t kTaskPriority = 3;
-constexpr BaseType_t kAudioCore = 0;  // the screen and Telegram run on core 1
+// Decoding and encoding run at low priority on core 0. M5Unified's own tasks,
+// which keep the speaker and mic fed, run at a higher priority on core 1, so a
+// long stretch of decoding can never hold them up (that caused crackling).
+constexpr UBaseType_t kTaskPriority = 1;
+constexpr BaseType_t kAudioCore = 0;
+constexpr uint8_t kM5TaskPriority = 3;
+constexpr uint8_t kM5TaskCore = 1;
+constexpr size_t kDmaBuffers = 16;  // about 85 ms of sound queued for the speaker
 
-// The highest speaker volume the box uses. A placeholder for the hearing safety
-// cap, which is measured and set properly in ticket 2.6.
-constexpr uint8_t kMaxSpeakerVolume = 200;
+// The highest speaker volume the box uses, and a fixed boost for voice notes,
+// which are recorded quietly. Placeholders until ticket 2.6 measures loudness
+// and sets the hearing safety cap properly.
+constexpr uint8_t kMaxSpeakerVolume = 255;
+constexpr int32_t kPlaybackGain = 2;
 
 void* bigAlloc(size_t bytes) {
     void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -91,7 +99,13 @@ public:
         while (count > 0) {
             const size_t room = kPlayBufferSamples - fill_;
             const size_t n = count < room ? count : room;
-            std::memcpy(buffers_[index_] + fill_, pcm, n * sizeof(int16_t));
+            int16_t* to = buffers_[index_] + fill_;
+            for (size_t i = 0; i < n; ++i) {
+                int32_t v = pcm[i] * kPlaybackGain;
+                if (v > 32767) v = 32767;  // clip rather than wrap round
+                if (v < -32768) v = -32768;
+                to[i] = static_cast<int16_t>(v);
+            }
             fill_ += n;
             pcm += n;
             count -= n;
@@ -131,6 +145,18 @@ private:
 }  // namespace
 
 bool Core2Audio::begin() {
+    M5.Speaker.end();  // M5.begin() may have started it with the default settings
+    auto speaker = M5.Speaker.config();
+    speaker.task_priority = kM5TaskPriority;
+    speaker.task_pinned_core = kM5TaskCore;
+    speaker.dma_buf_count = kDmaBuffers;
+    M5.Speaker.config(speaker);
+    auto mic = M5.Mic.config();
+    mic.task_priority = kM5TaskPriority;
+    mic.task_pinned_core = kM5TaskCore;
+    mic.dma_buf_count = kDmaBuffers;
+    M5.Mic.config(mic);
+
     const bool ok = M5.Speaker.begin();
     setVolume(volume_);
     if (!ok) log_.error("Speaker didn't start");
