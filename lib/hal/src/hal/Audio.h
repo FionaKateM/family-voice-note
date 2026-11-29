@@ -19,6 +19,13 @@ public:
     // 0 to 100. The hearing safety cap is applied below this, whatever the value.
     virtual void setVolume(uint8_t percent) = 0;
 
+    // A short beep at the current volume, so a volume change can be heard.
+    // Displays without a speaker (tests) can ignore it.
+    virtual void beep(uint16_t hz, uint32_t ms) {
+        (void)hz;
+        (void)ms;
+    }
+
     // Recording to an MP3 file. Returns false if recording can't start.
     virtual bool startRecording(const std::string& path) = 0;
     // Stops recording and returns its length in milliseconds (0 if nothing was recorded).

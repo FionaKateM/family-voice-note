@@ -160,8 +160,13 @@ void test_buttons_and_swipes_move_between_contacts_and_wrap_round() {
     TEST_ASSERT_TRUE(box.hw.display.shows("Grandad"));
     box.swipe(SwipeDirection::Left);
     TEST_ASSERT_EQUAL(c, box.screens.currentContact());
-    box.press(Button::Right);
+    box.press(Button::Right);  // after the last contact: Volume
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());
+    TEST_ASSERT_TRUE(box.hw.display.shows("Volume"));
+    box.press(Button::Right);  // and round to the first
     TEST_ASSERT_EQUAL(a, box.screens.currentContact());
+    box.press(Button::Left);
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());
     box.press(Button::Left);
     TEST_ASSERT_EQUAL(c, box.screens.currentContact());
     box.swipe(SwipeDirection::Right);
@@ -179,7 +184,9 @@ void test_tapping_the_side_contacts_moves_to_them() {
     TEST_ASSERT_EQUAL(b, box.screens.currentContact());
     box.tap(38, 92);  // the previous one, on the left
     TEST_ASSERT_EQUAL(a, box.screens.currentContact());
-    box.tap(38, 92);  // wraps round to the last
+    box.tap(38, 92);  // before the first: Volume
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());
+    box.tap(38, 92);  // then the last contact
     TEST_ASSERT_EQUAL(c, box.screens.currentContact());
 }
 
@@ -218,13 +225,16 @@ void test_list_arrows_and_ring_can_be_tapped() {
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
 }
 
-void test_with_two_contacts_the_other_is_only_on_the_right() {
+void test_with_one_contact_volume_is_either_side() {
     Box box;
-    const uint32_t a = box.addContact("Granny");
-    box.addContact("Grandad");
+    box.addContact("Granny");
     box.start();
-    box.tap(38, 92);  // nothing on the left
-    TEST_ASSERT_EQUAL(a, box.screens.currentContact());
+    box.tap(38, 92);  // left: Volume
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());
+    box.tap(38, 92);  // left again: back round to Granny
+    TEST_ASSERT_FALSE(box.screens.isVolumeSelected());
+    box.tap(282, 92);  // right: Volume
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());
 }
 
 void test_swiping_up_on_the_list_does_nothing() {
@@ -870,6 +880,88 @@ void test_after_sending_the_newest_messages_show() {
     TEST_ASSERT_EQUAL(0, box.screens.conversationScroll());
 }
 
+// ---- Volume ----
+
+void test_volume_opens_from_the_list_and_changes_in_steps_with_a_beep() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.press(Button::Left);    // Volume
+    box.press(Button::Middle);  // open
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Volume);
+    TEST_ASSERT_EQUAL(70, box.storage.settings.voiceVolume());
+
+    box.press(Button::Right);  // louder
+    TEST_ASSERT_EQUAL(80, box.storage.settings.voiceVolume());
+    TEST_ASSERT_EQUAL(80, box.hw.audio.volume);
+    TEST_ASSERT_EQUAL(1, box.hw.audio.beepCount);
+    box.tap(53, 206);  // the minus
+    box.tap(53, 206);
+    TEST_ASSERT_EQUAL(60, box.storage.settings.voiceVolume());
+    TEST_ASSERT_EQUAL(3, box.hw.audio.beepCount);
+    TEST_ASSERT_TRUE(box.hw.display.shows("60%"));
+}
+
+void test_volume_stops_at_10_and_100() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.press(Button::Left);
+    box.press(Button::Middle);
+    for (int i = 0; i < 12; ++i) box.press(Button::Left);
+    TEST_ASSERT_EQUAL(10, box.storage.settings.voiceVolume());
+    for (int i = 0; i < 12; ++i) box.press(Button::Right);
+    TEST_ASSERT_EQUAL(100, box.storage.settings.voiceVolume());
+}
+
+void test_volume_rounds_an_admin_setting_to_a_step() {
+    Box box;
+    box.addContact("Granny");
+    box.storage.settings.setVoiceVolume(75);  // set by an admin in Telegram
+    box.start();
+    box.press(Button::Left);
+    box.press(Button::Middle);
+    box.press(Button::Left);
+    TEST_ASSERT_EQUAL(70, box.storage.settings.voiceVolume());
+}
+
+void test_volume_screen_closes_with_the_tick_the_arrow_or_a_swipe() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.press(Button::Left);
+    box.press(Button::Middle);
+    box.press(Button::Middle);  // the tick
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());  // still on Volume in the list
+    box.press(Button::Middle);
+    box.tap(20, 20);  // back arrow
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    box.press(Button::Middle);
+    box.swipe(SwipeDirection::Right);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    box.press(Button::Middle);
+    box.wait(Screens::kContactTimeoutMs);  // left alone
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+}
+
+void test_admin_volume_change_waits_for_the_next_message() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.addUnread(granny);
+    box.start();
+    box.open();
+    box.tapBubble(0);
+    TEST_ASSERT_EQUAL(70, box.hw.audio.volume);
+    box.storage.settings.setVoiceVolume(30);  // an admin, while it plays
+    box.wait(Screens::kFrameMs);
+    TEST_ASSERT_EQUAL(70, box.hw.audio.volume);  // no jump mid-message
+    box.finishPlaying();
+    box.tapBubble(1);
+    TEST_ASSERT_EQUAL(30, box.hw.audio.volume);  // the next one is quieter
+}
+
 // ---- LEDs ----
 
 void test_leds_follow_the_voice_while_recording() {
@@ -910,7 +1002,7 @@ int main(int, char**) {
     RUN_TEST(test_tapping_the_side_contacts_moves_to_them);
     RUN_TEST(test_asleep_contact_shows_zzz);
     RUN_TEST(test_list_arrows_and_ring_can_be_tapped);
-    RUN_TEST(test_with_two_contacts_the_other_is_only_on_the_right);
+    RUN_TEST(test_with_one_contact_volume_is_either_side);
     RUN_TEST(test_swiping_up_on_the_list_does_nothing);
     RUN_TEST(test_new_contact_does_not_move_the_child_along);
     RUN_TEST(test_removed_contact_falls_back_to_the_first);
@@ -955,6 +1047,11 @@ int main(int, char**) {
     RUN_TEST(test_tapping_the_record_hint_records);
     RUN_TEST(test_opens_at_the_oldest_unheard_message);
     RUN_TEST(test_after_sending_the_newest_messages_show);
+    RUN_TEST(test_volume_opens_from_the_list_and_changes_in_steps_with_a_beep);
+    RUN_TEST(test_volume_stops_at_10_and_100);
+    RUN_TEST(test_volume_rounds_an_admin_setting_to_a_step);
+    RUN_TEST(test_volume_screen_closes_with_the_tick_the_arrow_or_a_swipe);
+    RUN_TEST(test_admin_volume_change_waits_for_the_next_message);
     RUN_TEST(test_leds_follow_the_voice_while_recording);
     RUN_TEST(test_leds_pulse_when_something_is_unread_and_go_off_once_heard);
     return UNITY_END();

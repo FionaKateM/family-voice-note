@@ -28,6 +28,12 @@ namespace fvb {
 //              either side. Left/Right, swipe, or tap a side contact or an
 //              arrow: move. Middle, or tap the middle contact or the ring:
 //              open their screen. Nothing plays or records from here.
+//              After the last contact (and before the first) is Volume, a
+//              speaker. Opening it shows the volume screen.
+//   Volume     Left, or tap -, quieter. Right, or tap +, louder. Each beeps at
+//              the new volume. 10% to 100% in steps of 10, saved as the voice
+//              volume (the same setting as an admin's /volume). Middle, the
+//              tick, the back arrow or swipe right: back to the list.
 //   Contact    One person, laid out like a chat: their voice notes as bubbles,
 //              theirs on the left and the child's on the right, newest at the
 //              bottom. Tap a bubble to play it (tap again to stop). Left, or
@@ -54,6 +60,7 @@ public:
         NoContacts,       // nobody to talk to yet: a note for the parent
         Home,     // the contacts list
         Contact,  // one contact: their conversation, and record
+        Volume,   // the child changing the voice note volume
         Recording,
         Review,
         ConfirmDelete,
@@ -77,6 +84,10 @@ public:
     static constexpr uint32_t kContactTimeoutMs = 2 * 60 * 1000;
     // Voice notes shown as bubbles on a contact's screen.
     static constexpr size_t kBubblesShown = 3;
+    // The Volume item in the contacts list uses this in place of a contact number.
+    static constexpr uint32_t kVolumeSlot = 0xFFFFFFFFu;
+    static constexpr uint8_t kMinVolume = 10;
+    static constexpr uint8_t kVolumeStep = 10;
 
     Screens(Hardware& hardware, Storage& storage) : hw_(hardware), storage_(storage) {}
 
@@ -94,6 +105,8 @@ public:
     // The message being played (0 if nothing is, or if it's the review recording).
     uint32_t playingMessage() const { return playing_ == Playing::Message ? playingMessage_ : 0; }
     bool isPlayingRecording() const { return playing_ == Playing::Recording; }
+    // True when the list is on the Volume item rather than a contact.
+    bool isVolumeSelected() const { return currentNumber_ == kVolumeSlot; }
     // How many messages back the conversation is scrolled (0: the newest).
     size_t conversationScroll() const { return scroll_; }
     bool isInfoOpen() const { return infoOpen_; }
@@ -128,6 +141,8 @@ private:
     // ---- Per-screen input ----
     void handleHome(const InputEvent& event);
     void handleContact(const InputEvent& event);
+    void handleVolume(const InputEvent& event);
+    void changeVolume(int step);
     void handleRecording(const InputEvent& event);
     void handleReview(const InputEvent& event);
     void handleConfirm(const InputEvent& event);
@@ -155,6 +170,8 @@ private:
     void drawHome();
     void drawSideContact(int step, int16_t x);
     void drawContact();
+    void drawVolume();
+    void drawVolumeItem(int16_t x, int16_t radius);
     void drawContactPhoto(const ContactView& view);
     void drawHeader(const ContactView& view, Colour band, bool backArrow);
     void drawContactInfo(const ContactView& view);

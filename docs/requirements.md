@@ -61,7 +61,7 @@
   - Each level alerts once. It can alert again once the battery has gone 5% above it, normally by being charged, so a wobbly reading doesn't repeat it. A restart doesn't repeat it either.
   - Nothing is sent while the box is plugged in. A box switched on at 8% gets one alert (for 10%), not two.
   - During quiet hours admins are still told straight away, but the sound and lights wait until quiet hours end.
-- **Volume:** the child can change voice note volume on the device. The alert volume (chimes, low battery) can only be changed by an admin.
+- **Volume:** the child can change voice note volume on the device, from a Volume item (a speaker) in the contacts list, after the last contact. It has ten bars, minus, done and plus, goes from 10% to 100% in steps of 10, and beeps at the new volume on each press. It's the same setting as an admin's `/volume`, so the latest change from either wins. A change takes effect from the next message played, never partway through one. The alert volume (chimes, low battery) can only be changed by an admin. Nothing else is set on the box: everything else is for grown-ups, in Telegram.
 - **Hearing safety:** hard cap on maximum loudness, whatever the settings. Target no more than 80 to 85 dBA at 0.5 m. Check with a sound meter app.
 - **Levelling:** quiet and loud senders are evened out so they sound roughly the same. The same applies to the mic, so the child's voice comes through clearly whether they're close or far away.
 

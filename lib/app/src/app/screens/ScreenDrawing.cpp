@@ -127,6 +127,33 @@ void paperPlane(Display& d, int16_t cx, int16_t cy, Colour colour) {
     d.fillTriangle(foldX, foldY, cx + 2, cy + 19, cx - 6, cy + 10, fold);  // the tail tuck
 }
 
+// A speaker with sound coming out: a box, a cone, and two curved waves.
+// `size` is about half its width.
+void speakerIcon(Display& d, int16_t cx, int16_t cy, int16_t size, Colour colour) {
+    const float u = size / 10.0f;
+    auto px = [&](float v) { return static_cast<int16_t>(std::lround(v)); };
+    const float left = cx - 9 * u;
+    d.fillRect(px(left), px(cy - 3 * u), px(4 * u), px(6 * u), colour);                       // box
+    d.fillTriangle(px(left + 2 * u), px(cy - 3 * u), px(left + 8 * u), px(cy - 8 * u),       // cone
+                   px(left + 8 * u), px(cy + 8 * u), colour);
+    d.fillTriangle(px(left + 2 * u), px(cy - 3 * u), px(left + 8 * u), px(cy + 8 * u), px(left + 2 * u),
+                   px(cy + 3 * u), colour);
+    // Waves: arcs made of short lines.
+    for (int wave = 0; wave < 2; ++wave) {
+        const float r = (5 + wave * 4) * u;
+        const float ax = left + 8 * u;
+        float lastX = 0, lastY = 0;
+        for (int i = 0; i <= 6; ++i) {
+            const float angle = -0.9f + 1.8f * i / 6;
+            const float x = ax + r * std::cos(angle);
+            const float y = cy + r * std::sin(angle);
+            if (i > 0) thickLine(d, lastX, lastY, x, y, 2.2f * u, colour);
+            lastX = x;
+            lastY = y;
+        }
+    }
+}
+
 // A round button above one of the three buttons under the screen.
 void control(Display& d, int index, int16_t radius, Colour fill) {
     d.fillCircle(kButtonX[index], kButtonHintY, radius, fill);
@@ -179,6 +206,7 @@ void Screens::draw() {
         case Screen::NoContacts: drawNoContacts(); break;
         case Screen::Home: drawHome(); break;
         case Screen::Contact: drawContact(); break;
+        case Screen::Volume: drawVolume(); break;
         case Screen::Recording: drawRecording(); break;
         case Screen::Review: drawReview(); break;
         case Screen::ConfirmDelete: drawConfirm(); break;
@@ -226,16 +254,27 @@ void Screens::drawPhoto(const Contact& contact, int16_t cx, int16_t cy, int16_t 
 // x. A red dot shows they have unread messages; asleep ones are dimmed.
 void Screens::drawSideContact(int step, int16_t x) {
     Display& d = hw_.display;
-    const int count = static_cast<int>(contacts_.size());
-    int index = 0;
-    for (int i = 0; i < count; ++i) {
+    const int count = static_cast<int>(contacts_.size()) + 1;  // + Volume, at the end
+    int index = count - 1;
+    for (int i = 0; i + 1 < count; ++i) {
         if (contacts_[i].contact.number == currentNumber_) index = i;
     }
-    const ContactView& side = contacts_[((index + step) % count + count) % count];
-    drawPhoto(side.contact, x, kPhotoY, kSidePhotoRadius, side.asleep);
-    if (side.unread > 0) d.fillCircle(static_cast<int16_t>(x + 24), static_cast<int16_t>(kPhotoY - 24), 8, kRed);
+    const int side = ((index + step) % count + count) % count;
+    if (side == count - 1) {
+        drawVolumeItem(x, kSidePhotoRadius);
+        return;
+    }
+    const ContactView& view = contacts_[side];
+    drawPhoto(view.contact, x, kPhotoY, kSidePhotoRadius, view.asleep);
+    if (view.unread > 0) d.fillCircle(static_cast<int16_t>(x + 24), static_cast<int16_t>(kPhotoY - 24), 8, kRed);
 }
 
+// The Volume item in the list: a speaker in a circle.
+void Screens::drawVolumeItem(int16_t x, int16_t radius) {
+    Display& d = hw_.display;
+    d.fillCircle(x, kPhotoY, radius, kControl);
+    speakerIcon(d, static_cast<int16_t>(x + radius / 8), kPhotoY, static_cast<int16_t>(radius * 6 / 10), kWhite);
+}
 // The contact's photo, with Zzz if they're asleep and the unread badge.
 // In the same place on the list and on their own screen.
 void Screens::drawContactPhoto(const ContactView& view) {
@@ -265,24 +304,27 @@ void Screens::drawContactPhoto(const ContactView& view) {
 void Screens::drawHome() {
     Display& d = hw_.display;
     const ContactView* view = current();
-    if (view == nullptr) return;
+    if (view == nullptr && !isVolumeSelected()) return;
 
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
-    // The previous and next contacts, smaller, either side. With two contacts
-    // there's only one other, so it goes on the right.
-    if (contacts_.size() > 1) drawSideContact(1, kSidePhotoRightX);
-    if (contacts_.size() > 2) drawSideContact(-1, kSidePhotoLeftX);
+    // The previous and next items, smaller, either side. There's always at
+    // least one contact and the Volume item, so always one either side.
+    drawSideContact(1, kSidePhotoRightX);
+    if (contacts_.size() > 1) drawSideContact(-1, kSidePhotoLeftX);
 
-    drawContactPhoto(*view);
-    centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
+    if (view != nullptr) {
+        drawContactPhoto(*view);
+        centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
+    } else {
+        drawVolumeItem(kPhotoX, kPhotoRadius);
+        centredText(d, kWidth / 2, 166, "Volume", kWhite, 2);
+    }
 
     // What the buttons do: move either way (‹ ›), and open (a ring, like a tap).
-    if (contacts_.size() > 1) {
-        chevron(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
-        chevron(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
-    }
+    chevron(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
+    chevron(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
     d.fillCircle(kButtonX[1], kButtonHintY, 14, kWhite);
     d.fillCircle(kButtonX[1], kButtonHintY, 10, kBackground);
     d.fillCircle(kButtonX[1], kButtonHintY, 5, kWhite);
@@ -304,6 +346,43 @@ void Screens::drawHeader(const ContactView& view, Colour band, bool backArrow) {
         d.drawText(static_cast<int16_t>(zx + 7), static_cast<int16_t>(kBarPhotoY - 10), "z", kWhite, 2);
         d.drawText(static_cast<int16_t>(zx + 19), static_cast<int16_t>(kBarPhotoY - 20), "Z", kWhite, 3);
     }
+}
+
+// The volume screen: a row of bars, quieter, done and louder.
+void Screens::drawVolume() {
+    Display& d = hw_.display;
+    d.clear();
+    d.fillRect(0, 0, kWidth, kHeight, kBackground);
+
+    // The bar: back on the left, "Volume" and a small speaker on the right.
+    d.fillRect(0, 0, kWidth, kTopIconsBottom, kPanel);
+    chevron(d, 20, kBarPhotoY, 10, false, kWhite);
+    d.fillCircle(kBarPhotoX, kBarPhotoY, kBarPhotoRadius, kControl);
+    speakerIcon(d, static_cast<int16_t>(kBarPhotoX + 2), kBarPhotoY, 10, kWhite);
+    const int16_t titleX = static_cast<int16_t>(kBarPhotoX - kBarPhotoRadius - 10 - d.textWidth("Volume", 2));
+    d.drawText(titleX, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), "Volume", kWhite, 2);
+
+    // Ten bars, getting taller, lit up to the volume. Easy to read without words.
+    const int level = (storage_.settings.voiceVolume() + kVolumeStep / 2) / kVolumeStep;  // 1 to 10
+    const int16_t barW = 18, gap = 7, baseY = 158;
+    const int16_t startX = static_cast<int16_t>((kWidth - (10 * barW + 9 * gap)) / 2);
+    for (int i = 0; i < 10; ++i) {
+        const int16_t h = static_cast<int16_t>(14 + i * 8);
+        const int16_t x = static_cast<int16_t>(startX + i * (barW + gap));
+        d.fillRoundRect(x, static_cast<int16_t>(baseY - h), barW, h, 4, i < level ? kGreen : kControlOff);
+    }
+    centredText(d, kWidth / 2, 166, std::to_string(level * kVolumeStep) + "%", kGrey, 1);
+
+    // Quieter, done, louder.
+    const bool canGoDown = level * kVolumeStep > kMinVolume;
+    const bool canGoUp = level < 10;
+    control(d, 0, kControlRadius, canGoDown ? kControl : kControlOff);
+    thickLine(d, kButtonX[0] - 10, kButtonHintY, kButtonX[0] + 10, kButtonHintY, 5, canGoDown ? kWhite : kDimGrey);
+    control(d, 1, kMainControlRadius, kGreen);
+    tickMark(d, kButtonX[1], kButtonHintY, 13, kWhite);
+    control(d, 2, kControlRadius, canGoUp ? kControl : kControlOff);
+    thickLine(d, kButtonX[2] - 10, kButtonHintY, kButtonX[2] + 10, kButtonHintY, 5, canGoUp ? kWhite : kDimGrey);
+    thickLine(d, kButtonX[2], kButtonHintY - 10, kButtonX[2], kButtonHintY + 10, 5, canGoUp ? kWhite : kDimGrey);
 }
 
 // One contact's own screen, laid out like a chat: the bar along the top, their

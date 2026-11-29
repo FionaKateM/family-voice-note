@@ -49,7 +49,8 @@ void Screens::tick() {
         goToContact();
     }
 
-    if (screen_ == Screen::Contact && playing_ == Playing::Nothing && now - lastActivity_ >= kContactTimeoutMs) {
+    if ((screen_ == Screen::Contact || screen_ == Screen::Volume) && playing_ == Playing::Nothing &&
+        now - lastActivity_ >= kContactTimeoutMs) {
         goHome();
     }
 
@@ -96,6 +97,9 @@ void Screens::handle(const InputEvent& event) {
             break;
         case Screen::Contact:
             handleContact(event);
+            break;
+        case Screen::Volume:
+            handleVolume(event);
             break;
         case Screen::Recording:
             handleRecording(event);
@@ -165,7 +169,7 @@ void Screens::reloadContacts() {
 
     if (contacts_.empty()) {
         currentNumber_ = 0;
-    } else if (current() == nullptr) {
+    } else if (currentNumber_ != kVolumeSlot && current() == nullptr) {
         currentNumber_ = contacts_.front().contact.number;  // first time, or the contact was removed
     }
 }
@@ -179,16 +183,17 @@ const Screens::ContactView* Screens::current() const {
 
 uint32_t Screens::currentContact() const { return currentNumber_; }
 
+// The list is every contact, then the Volume item, wrapping round both ways.
 void Screens::moveContact(int step) {
     if (contacts_.empty()) return;
     stopPlaying();
-    const int count = static_cast<int>(contacts_.size());
-    int index = 0;
-    for (int i = 0; i < count; ++i) {
+    const int count = static_cast<int>(contacts_.size()) + 1;  // + Volume, at the end
+    int index = count - 1;
+    for (int i = 0; i + 1 < count; ++i) {
         if (contacts_[i].contact.number == currentNumber_) index = i;
     }
-    index = ((index + step) % count + count) % count;  // wraps round both ways
-    currentNumber_ = contacts_[index].contact.number;
+    index = ((index + step) % count + count) % count;
+    currentNumber_ = index == count - 1 ? kVolumeSlot : contacts_[index].contact.number;
     dirty_ = true;
 }
 
@@ -203,7 +208,10 @@ void Screens::handleHome(const InputEvent& event) {
         case InputEvent::Type::ButtonPress:
             if (event.button == Button::Left) moveContact(-1);
             if (event.button == Button::Right) moveContact(1);
-            if (event.button == Button::Middle) openContact();
+            if (event.button == Button::Middle) {
+                if (isVolumeSelected()) show(Screen::Volume);
+                else openContact();
+            }
             break;
         case InputEvent::Type::Swipe:
             if (event.swipe == SwipeDirection::Left) moveContact(1);
@@ -212,17 +220,15 @@ void Screens::handleHome(const InputEvent& event) {
         case InputEvent::Type::Tap:
             if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius) ||
                 insideCircle(event.x, event.y, kButtonX[1], kButtonHintY, kHintTapRadius)) {
-                openContact();
-            } else if (contacts_.size() > 1 &&
-                       insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) {
+                if (isVolumeSelected()) show(Screen::Volume);
+                else openContact();
+            } else if (insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) {
                 moveContact(-1);
-            } else if (contacts_.size() > 1 &&
-                       insideCircle(event.x, event.y, kButtonX[2], kButtonHintY, kHintTapRadius)) {
+            } else if (insideCircle(event.x, event.y, kButtonX[2], kButtonHintY, kHintTapRadius)) {
                 moveContact(1);
-            } else if (contacts_.size() > 2 &&
-                       insideCircle(event.x, event.y, kSidePhotoLeftX, kPhotoY, kSidePhotoRadius)) {
+            } else if (insideCircle(event.x, event.y, kSidePhotoLeftX, kPhotoY, kSidePhotoRadius)) {
                 moveContact(-1);
-            } else if (contacts_.size() > 1 &&
+            } else if (
                        insideCircle(event.x, event.y, kSidePhotoRightX, kPhotoY, kSidePhotoRadius)) {
                 moveContact(1);
             }
@@ -284,6 +290,44 @@ void Screens::handleContact(const InputEvent& event) {
             }
             break;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Volume
+// ---------------------------------------------------------------------------
+
+void Screens::handleVolume(const InputEvent& event) {
+    switch (event.type) {
+        case InputEvent::Type::ButtonPress:
+            if (event.button == Button::Left) changeVolume(-1);
+            if (event.button == Button::Middle) goHome();
+            if (event.button == Button::Right) changeVolume(1);
+            break;
+        case InputEvent::Type::Swipe:
+            if (event.swipe == SwipeDirection::Right) goHome();
+            break;
+        case InputEvent::Type::Tap:
+            if (event.x < kBackIconRight && event.y < kTopIconsBottom) goHome();
+            else if (insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) changeVolume(-1);
+            else if (insideCircle(event.x, event.y, kButtonX[1], kButtonHintY, kHintTapRadius)) goHome();
+            else if (insideCircle(event.x, event.y, kButtonX[2], kButtonHintY, kHintTapRadius)) changeVolume(1);
+            break;
+    }
+}
+
+// One step quieter (-1) or louder (1), saved straight away, with a beep at the
+// new volume so the child hears the difference.
+void Screens::changeVolume(int step) {
+    const int now = storage_.settings.voiceVolume();
+    // Round to the nearest step first, in case an admin set something like 75.
+    const int rounded = (now + kVolumeStep / 2) / kVolumeStep * kVolumeStep;
+    int next = rounded + step * kVolumeStep;
+    if (next < kMinVolume) next = kMinVolume;
+    if (next > 100) next = 100;
+    storage_.settings.setVoiceVolume(static_cast<uint8_t>(next));
+    hw_.audio.setVolume(static_cast<uint8_t>(next));
+    hw_.audio.beep(880, 120);
+    dirty_ = true;
 }
 
 // How far back the conversation is scrolled: 0 shows the newest messages, and
