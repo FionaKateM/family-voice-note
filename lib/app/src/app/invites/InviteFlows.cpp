@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "app/bot/Pickers.h"
+#include "app/settings/Copies.h"
 #include "app/storage/Paths.h"
 #include "app/storage/TextRecord.h"
 #include "app/time/TimeZones.h"
@@ -328,7 +329,8 @@ private:
     // ---- The notice, and finishing ----
 
     std::string noticeText() const {
-        return "One last thing: " + child() + "'s parents may be able to hear all voice notes to and from you.";
+        // The same whatever admins have chosen for their copies.
+        return child() + "'s parents can hear voice notes to and from you.";
     }
 
     void askNotice(Context& ctx, ConversationState& state) {
@@ -457,13 +459,14 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// Monitor and admin setup: explain the role, then Join or No thanks.
+// Admin setup: explain what admins can do, then Join or No thanks, then which
+// of the child's voice notes they'd like copies of (there's no default).
 
 class InviteFlows::JoinRole : public ConversationType {
 public:
-    JoinRole(InviteFlows& flows, InviteRole role) : flows_(flows), role_(role) {}
+    explicit JoinRole(InviteFlows& flows) : flows_(flows) {}
 
-    const char* name() const override { return role_ == InviteRole::Admin ? kAdminSetup : kMonitorSetup; }
+    const char* name() const override { return kAdminSetup; }
     bool allows(const Roles&) const override { return true; }
 
     Outcome begin(Context& ctx, ConversationState& state) override {
@@ -473,8 +476,12 @@ public:
         return Outcome::Continue;
     }
 
-    Outcome onMessage(Context& ctx, ConversationState&, const Message&) override {
-        ctx.reply("Tap Join to carry on, or No thanks to stop.");
+    Outcome onMessage(Context& ctx, ConversationState& state, const Message&) override {
+        if (state.step == "copies") {
+            ctx.reply(kUseButtons);
+        } else {
+            ctx.reply("Tap Join to carry on, or No thanks to stop.");
+        }
         return Outcome::Continue;
     }
 
@@ -484,20 +491,29 @@ public:
             flows_.invites_.remove(state.get("invite"));
             return Outcome::Finished;
         }
-        if (value != "join:yes") {
+        if (value == "join:yes" && state.step == "join") {
+            ctx.editButtonMessage(intro());
+            askCopies(ctx, state);
+            return Outcome::Continue;
+        }
+        uint64_t n = 0;
+        if (state.step != "copies" || value.compare(0, 5, "copy:") != 0 || !text::parseUint(value.substr(5), n) ||
+            n > 3) {
             ctx.popup(kButtonGone);
             return Outcome::Continue;
         }
-        ctx.editButtonMessage(intro());
+        const CopyMode copies = static_cast<CopyMode>(n);
+        ctx.editButtonMessage(copies::question(flows_.childName()) + "\n\n\xE2\x9C\x93 " + copies::label(copies));  // ✓
         PendingApproval request;
-        request.role = role_;
+        request.copies = copies;
+        request.role = InviteRole::Admin;
         request.userId = ctx.sender().userId;
         request.telegramName = telegramName(ctx.sender());
         request.createdAt = ctx.now();
         request.details.name = ctx.sender().firstName;
         if (!flows_.submit(ctx, request, state.get("invite"))) {
-            InlineKeyboard keyboard = {{ctx.button("Join", "join:yes")}};
-            ctx.reply("Sorry, I couldn't save that. Please tap Join again in a minute.", &keyboard);
+            ctx.reply("Sorry, I couldn't save that. Please choose again in a minute.");
+            askCopies(ctx, state);
             return Outcome::Continue;
         }
         return Outcome::Finished;
@@ -506,20 +522,24 @@ public:
     void onTimedOut(const ConversationState& state, int64_t now) override { flows_.setupTimedOut(state, now); }
 
 private:
+    void askCopies(Context& ctx, ConversationState& state) {
+        state.step = "copies";
+        InlineKeyboard keyboard(2);
+        for (int m = 0; m <= 3; ++m) {
+            keyboard[m / 2].push_back(ctx.button(copies::label(static_cast<CopyMode>(m)), "copy:" + std::to_string(m)));
+        }
+        ctx.reply(copies::question(flows_.childName()), &keyboard);
+    }
+
     std::string intro() const {
         const std::string child = flows_.childName();
-        if (role_ == InviteRole::Admin) {
-            return "Hello! You've been invited to be an admin of " + child +
-                   "'s voice box. Admins can invite and approve family members, change the box's settings, "
-                   "install updates and get alerts about the box, such as low battery.";
-        }
-        return "Hello! You've been invited to be a monitor on " + child +
-               "'s voice box. When monitoring is switched on, you get a copy of voice notes " + child +
-               " sends or receives, labelled with who they're from and to.";
+        return "Hello! You've been invited to be an admin of " + child +
+               "'s voice box. Admins can invite and approve family members, change the box's settings, "
+               "install updates, get alerts about the box, such as low battery, and choose to get copies of " +
+               child + "'s voice notes.";
     }
 
     InviteFlows& flows_;
-    InviteRole role_;
 };
 
 // ---------------------------------------------------------------------------
@@ -533,17 +553,13 @@ InviteFlows::InviteFlows(Bot& bot, Storage& storage, SettingsStore& store, Rando
       pending_(store),
       contactSetup_(new ContactDetails(*this, true)),
       me_(new ContactDetails(*this, false)),
-      monitorSetup_(new JoinRole(*this, InviteRole::Monitor)),
-      adminSetup_(new JoinRole(*this, InviteRole::Admin)) {
+      adminSetup_(new JoinRole(*this)) {
     bot_.addConversation(*contactSetup_);
     bot_.addConversation(*me_);
-    bot_.addConversation(*monitorSetup_);
     bot_.addConversation(*adminSetup_);
 
     bot_.addCommand("addcontact", Roles::kAdmin, "invite a family member to send voice notes",
                     [this](Context& ctx, const std::string&) { addContact(ctx); });
-    bot_.addCommand("addmonitor", Roles::kAdmin, "invite someone to get copies of voice notes",
-                    [this](Context& ctx, const std::string&) { makeInvite(ctx, InviteRole::Monitor); });
     bot_.addCommand("addadmin", Roles::kAdmin, "invite another admin",
                     [this](Context& ctx, const std::string&) { makeInvite(ctx, InviteRole::Admin); });
     bot_.addCommand("me", Roles::kContact, "change your name, time zone, sleep hours or photo",
@@ -596,11 +612,6 @@ void InviteFlows::makeInvite(Context& ctx, InviteRole role) {
                   " contacts, which is the most it can hold. Remove one before inviting someone new.");
         return;
     }
-    if (role == InviteRole::Monitor && people.monitors().size() >= People::kMaxMonitors) {
-        ctx.reply("There are already " + std::to_string(People::kMaxMonitors) +
-                  " monitors, which is the most the box can hold. Remove one before inviting someone new.");
-        return;
-    }
     if (role == InviteRole::Admin && people.admins().size() >= People::kMaxAdmins) {
         ctx.reply("There are already " + std::to_string(People::kMaxAdmins) +
                   " admins, which is the most the box can hold. Remove one before inviting someone new.");
@@ -632,10 +643,6 @@ void InviteFlows::makeInvite(Context& ctx, InviteRole role) {
         case InviteRole::Contact:
             who = "a new contact";
             forwarded = "You're invited to send voice notes to " + child + ". Tap this link to get started:\n" + link;
-            break;
-        case InviteRole::Monitor:
-            who = "a new monitor";
-            forwarded = "You're invited to get copies of " + child + "'s voice notes. Tap this link to set up:\n" + link;
             break;
         case InviteRole::Admin:
             who = "a new admin";
@@ -710,7 +717,6 @@ bool InviteFlows::onStartLink(Context& ctx, const std::string& code) {
 
     const Roles roles = ctx.sender().roles;
     if ((invite.role == InviteRole::Contact && roles.isContact()) ||
-        (invite.role == InviteRole::Monitor && roles.isMonitor()) ||
         (invite.role == InviteRole::Admin && roles.isAdmin())) {
         // Left unused, so it can still go to whoever it was meant for.
         ctx.reply(std::string("You're already ") + (invite.role == InviteRole::Admin ? "an " : "a ") +
@@ -725,9 +731,7 @@ bool InviteFlows::onStartLink(Context& ctx, const std::string& code) {
         return true;
     }
     ctx.log().info(std::string("Someone opened a ") + toString(invite.role) + " invite link");
-    const char* type = invite.role == InviteRole::Contact   ? kContactSetup
-                       : invite.role == InviteRole::Monitor ? kMonitorSetup
-                                                            : kAdminSetup;
+    const char* type = invite.role == InviteRole::Contact ? kContactSetup : kAdminSetup;
     ctx.startConversation(type, {{"invite", code}});
     return true;
 }

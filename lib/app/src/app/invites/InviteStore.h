@@ -10,11 +10,15 @@
 namespace fvb {
 
 // What an invite link lets someone become. Saved as a number, so never change these.
-enum class InviteRole : uint8_t { Contact = 1, Monitor = 2, Admin = 3 };
+// 2 was Monitor, which is no longer a role: records saved with it are dropped.
+enum class InviteRole : uint8_t { Contact = 1, Admin = 3 };
 
-const char* toString(InviteRole role);  // "contact", "monitor", "admin"
+// True for a number that's one of the roles above.
+bool isInviteRole(int64_t value);
 
-// One invite link made by /addcontact, /addmonitor or /addadmin.
+const char* toString(InviteRole role);  // "contact", "admin"
+
+// One invite link made by /addcontact or /addadmin.
 struct Invite {
     std::string code;  // the part after ?start= in the link
     InviteRole role = InviteRole::Contact;

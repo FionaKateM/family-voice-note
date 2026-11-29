@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
     adminSettings.setUpdateHandler([&updates](fvb::Context& ctx) { updates.ask(ctx); });
     bool updateReported = false;
 
-    // Sending (the outbox, downloads, 👀 reactions, monitor copies) has its own
+    // Sending (the outbox, downloads, 👀 reactions, copies for admins) has its own
     // connection and thread, so it never waits behind the bot's long poll.
     fvb::DesktopNetwork sendNetwork;
     fvb::telegram::TelegramClient sendClient(sendNetwork, files, logger, app.storage().settings.botToken());

@@ -18,7 +18,8 @@ constexpr const char* kVoiceVolume = "voice_vol";
 constexpr const char* kAlertVolume = "alert_vol";
 constexpr const char* kMaxRecording = "max_rec_s";
 constexpr const char* kKeepDays = "keep_days";
-constexpr const char* kMonitorMode = "monitor_mode";
+// Saved by older versions: the box-wide monitoring mode. Now each admin has their own.
+constexpr const char* kOldMonitorMode = "monitor_mode";
 constexpr const char* kWifi = "wifi";
 
 constexpr uint16_t kMinutesInDay = 24 * 60;
@@ -93,14 +94,8 @@ bool DeviceSettings::setMaxRecordingSeconds(uint32_t seconds) {
 uint32_t DeviceSettings::keepDays() const { return static_cast<uint32_t>(store_.getInt(kKeepDays, kDefaultKeepDays)); }
 bool DeviceSettings::setKeepDays(uint32_t days) { return setBoundedInt(kKeepDays, days, 0, kMaxKeepDays); }
 
-MonitorMode DeviceSettings::monitorMode() const {
-    const int64_t value = store_.getInt(kMonitorMode, 0);
-    if (value < 0 || value > 3) return MonitorMode::Off;
-    return static_cast<MonitorMode>(value);
-}
-
-bool DeviceSettings::setMonitorMode(MonitorMode mode) {
-    return setBoundedInt(kMonitorMode, static_cast<int64_t>(mode), 0, 3);
+void DeviceSettings::forgetOldMonitorMode() {
+    if (store_.has(kOldMonitorMode)) store_.remove(kOldMonitorMode);
 }
 
 std::vector<WifiNetwork> DeviceSettings::wifiNetworks() const {

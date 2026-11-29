@@ -365,7 +365,7 @@ void test_invite_commands_are_in_admin_help() {
     say(kAdmin, "/help");
     const std::string help = lastReply(kAdmin);
     TEST_ASSERT_TRUE(contains(help, "/addcontact"));
-    TEST_ASSERT_TRUE(contains(help, "/addmonitor"));
+    TEST_ASSERT_FALSE(contains(help, "/addmonitor"));  // monitors are no longer a role
     TEST_ASSERT_TRUE(contains(help, "/addadmin"));
     TEST_ASSERT_FALSE(contains(help, "/me "));  // the admin isn't a contact
 
@@ -414,7 +414,7 @@ void test_contact_setup_from_start_to_approval() {
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Telegram profile picture"));
 
     tap(kGranny, "Use my profile picture");
-    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Child's parents may be able to hear all voice notes to and from you."));
+    TEST_ASSERT_EQUAL_STRING("Child's parents can hear voice notes to and from you.", lastReply(kGranny).c_str());
     TEST_ASSERT_EQUAL(0, flows->pending().all().size());  // not until they've read the notice
 
     tap(kGranny, "I understand");
@@ -770,26 +770,72 @@ void test_strangers_with_nothing_to_do_with_invites_are_still_ignored() {
 }
 
 // ---------------------------------------------------------------------------
-// Monitors and admins
+// Admins (monitors are no longer a role)
 
-void test_monitor_setup_and_approval() {
-    const std::string code = makeInvite("/addmonitor");
-    TEST_ASSERT_TRUE(contains(replies(kAdmin)[1], "copies of Child's voice notes"));
+void test_there_are_no_monitor_invites() {
+    say(kAdmin, "/addmonitor");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "I don't know /addmonitor"));
+    TEST_ASSERT_EQUAL(0, flows->invites().all().size());
+}
+
+void test_monitor_invites_and_requests_from_older_versions_are_dropped() {
+    // Role 2 was a monitor.
+    hw->settings.setString("invites", text::joinFields({"OldMonitorLink0000000", "2", std::to_string(kNow), "1001",
+                                                        "0", "0"}) + "\n");
+    hw->settings.setString("pending", text::joinFields({"7", "2", "5005", "Pat", std::to_string(kNow), "Pat", "",
+                                                        "1260", "540", "", "1001", "11"}) + "\n");
+    TEST_ASSERT_EQUAL(0, flows->invites().all().size());
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    openLink(kGranny, "OldMonitorLink0000000");
+    assertSilent();  // treated like a made-up link
+}
+
+void test_admin_invite_and_welcome() {
+    const std::string code = makeInvite("/addadmin");
     openLink(kGranny, code);
-    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "monitor"));
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "choose to get copies of Child's voice notes"));
     tap(kGranny, "Join");
-    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Pat Example (@patexample) wants to be a monitor"));
+    // They choose their copies before anyone is asked to approve them. There's no default.
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Which of Child's voice notes would you like a copy of?"));
+    TEST_ASSERT_EQUAL(4, lastButtons().size());
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    const std::string receivedOnly = buttonNamed("Received only");
+    say(kGranny, "all please");
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Tap one of the buttons above"));
 
+    press(kGranny, receivedOnly);
+    TEST_ASSERT_TRUE(contains(lastEdit(), "\xE2\x9C\x93 Received only"));
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Pat Example (@patexample) wants to be an admin"));
+    TEST_ASSERT_TRUE(flows->pending().all()[0].copies == CopyMode::ReceivedOnly);
+
+    // The choice survives a restart while waiting.
+    restart();
     press(kAdmin, "approve:" + std::to_string(pendingId()) + ":y");
-    TEST_ASSERT_TRUE(storage->people.isMonitor(kGranny));
-    TEST_ASSERT_FALSE(storage->people.isContact(kGranny));
-    TEST_ASSERT_EQUAL_STRING("Pat", storage->people.monitors()[0].name.c_str());
-    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "switched off at the moment"));
+    TEST_ASSERT_TRUE(storage->people.copyMode(kGranny) == CopyMode::ReceivedOnly);
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Copies of Child's voice notes: Received only. To change it, send /copies."));
+}
+
+void test_admin_choice_can_only_be_made_once() {
+    openLink(kGranny, makeInvite("/addadmin"));
+    tap(kGranny, "Join");
+    const std::string all = buttonNamed("All");
+    const std::string off = buttonNamed("Off");
+    press(kGranny, all);
+    TEST_ASSERT_EQUAL(1, flows->pending().all().size());
+    // The setup has finished, so the other buttons do nothing.
+    press(kGranny, off);
+    TEST_ASSERT_TRUE(flows->pending().all()[0].copies == CopyMode::All);
+}
+
+// Opens an admin invite, taps Join and chooses their copies.
+static void joinAsAdmin(long long who, const std::string& copies = "Off") {
+    openLink(who, makeInvite("/addadmin"));
+    tap(who, "Join");
+    tap(who, copies);
 }
 
 void test_admin_setup_and_approval_tells_all_admins() {
-    openLink(kGranny, makeInvite("/addadmin"));
-    tap(kGranny, "Join");
+    joinAsAdmin(kGranny);
     press(kOtherAdmin, "approve:" + std::to_string(pendingId()) + ":y");
     TEST_ASSERT_TRUE(storage->people.isAdmin(kGranny));
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "You're now an admin"));
@@ -801,8 +847,8 @@ void test_admin_setup_and_approval_tells_all_admins() {
                              body(edits[1])["text"].as<std::string>().c_str());
 }
 
-void test_no_thanks_ends_monitor_setup() {
-    openLink(kGranny, makeInvite("/addmonitor"));
+void test_no_thanks_ends_admin_setup() {
+    openLink(kGranny, makeInvite("/addadmin"));
     tap(kGranny, "No thanks");
     TEST_ASSERT_TRUE(contains(lastEdit(), "Nothing has been set up"));
     TEST_ASSERT_EQUAL(0, flows->invites().all().size());
@@ -811,11 +857,10 @@ void test_no_thanks_ends_monitor_setup() {
     assertSilent();
 }
 
-void test_a_contact_can_also_become_a_monitor() {
-    openLink(kContact, makeInvite("/addmonitor"));
-    tap(kContact, "Join");
+void test_a_contact_can_also_become_an_admin() {
+    joinAsAdmin(kContact);
     press(kAdmin, "approve:" + std::to_string(pendingId()) + ":y");
-    TEST_ASSERT_TRUE(storage->people.isMonitor(kContact));
+    TEST_ASSERT_TRUE(storage->people.isAdmin(kContact));
     TEST_ASSERT_TRUE(storage->people.isContact(kContact));
 }
 
@@ -1077,7 +1122,7 @@ void test_pending_store() {
     TEST_ASSERT_NOT_EQUAL(id, newer);
     TEST_ASSERT_EQUAL(1, pending.all().size());
     // A different role is kept alongside.
-    p.role = InviteRole::Monitor;
+    p.role = InviteRole::Admin;
     pending.save(p);
     TEST_ASSERT_EQUAL(2, pending.all().size());
 
@@ -1531,12 +1576,35 @@ void test_waiting_from_before_the_clock_was_set_counts_from_when_it_is() {
     TEST_ASSERT_EQUAL(0, flows->pending().all().size());
 }
 
-void test_monitor_requests_do_not_run_out() {
-    openLink(kGranny, makeInvite("/addmonitor"));
-    tap(kGranny, "Join");
-    later(8 * kDay);
-    TEST_ASSERT_EQUAL(1, flows->pending().all().size());
-    TEST_ASSERT_EQUAL(0, edits().size());
+void test_admin_requests_are_reminded_and_run_out() {
+    joinAsAdmin(kGranny, "All");
+    const uint32_t id = pendingId();
+
+    later(6 * kDay);
+    for (long long admin : {kAdmin, kOtherAdmin}) {
+        const std::string reminder = lastReply(admin);
+        TEST_ASSERT_TRUE_MESSAGE(contains(reminder, "Reminder: nobody has answered this yet."), reminder.c_str());
+        TEST_ASSERT_TRUE(contains(reminder, "wants to be an admin"));
+        TEST_ASSERT_TRUE(contains(field(sent("sendMessage", admin).back(), "reply_markup"), "approve:"));
+    }
+    TEST_ASSERT_EQUAL(4, flows->pending().all()[0].adminMessages.size());
+
+    later(kDay);
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_FALSE(storage->people.isAdmin(kGranny));
+    auto e = edits();
+    TEST_ASSERT_EQUAL(4, e.size());  // the reminders lose their buttons too
+    TEST_ASSERT_EQUAL_STRING(
+        "Nobody answered within 7 days, so Pat Example (@patexample)'s request ran out. They've been told to ask for "
+        "a new invite link.",
+        e[0].second.c_str());
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "didn't approve or turn down your request within a week"));
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "help look after Child's box, ask the family for a new invite link"));
+
+    // A late answer does nothing.
+    press(kAdmin, "approve:" + std::to_string(id) + ":y");
+    TEST_ASSERT_EQUAL_STRING("This has already been answered.", popupText().c_str());
+    TEST_ASSERT_FALSE(storage->people.isAdmin(kGranny));
 }
 
 void test_stray_pending_photos_are_deleted() {
@@ -1591,6 +1659,27 @@ void test_pending_store_changes_and_old_lines() {
     TEST_ASSERT_EQUAL(12, out.adminMessages[1].messageId);
     TEST_ASSERT_FALSE(out.adminMessages[1].isPhoto);
     TEST_ASSERT_FALSE(out.hasPhoto);
+    TEST_ASSERT_TRUE(out.copies == CopyMode::NotChosen);
+
+    // An admin's copies choice is kept.
+    PendingApproval admin;
+    admin.role = InviteRole::Admin;
+    admin.userId = 9;
+    admin.copies = CopyMode::SentOnly;
+    const uint32_t adminId = pending.save(admin);
+    TEST_ASSERT_TRUE(pending.find(adminId, out));
+    TEST_ASSERT_TRUE(out.copies == CopyMode::SentOnly);
+
+    // A "v2" line, saved before admins chose during setup, reads as not chosen.
+    FakeSettingsStore v2Store;
+    v2Store.setString("pending", text::joinFields({"v2", "8", "3", "0", "9", "Pat", "1790000000", "0", "0", "Pat", "",
+                                                   "1260", "540", "", "0", "1001", "11", "0"}) +
+                                     "\n");
+    PendingStore v2(v2Store);
+    TEST_ASSERT_TRUE(v2.find(8, out));
+    TEST_ASSERT_TRUE(out.role == InviteRole::Admin);
+    TEST_ASSERT_TRUE(out.copies == CopyMode::NotChosen);
+    TEST_ASSERT_EQUAL(1, out.adminMessages.size());
 }
 
 int main() {
@@ -1623,10 +1712,13 @@ int main() {
     RUN_TEST(test_quiet_for_a_week_is_told_to_ask_for_a_new_link);
     RUN_TEST(test_quiet_for_a_week_while_others_use_the_box);
     RUN_TEST(test_strangers_with_nothing_to_do_with_invites_are_still_ignored);
-    RUN_TEST(test_monitor_setup_and_approval);
+    RUN_TEST(test_there_are_no_monitor_invites);
+    RUN_TEST(test_monitor_invites_and_requests_from_older_versions_are_dropped);
+    RUN_TEST(test_admin_invite_and_welcome);
+    RUN_TEST(test_admin_choice_can_only_be_made_once);
     RUN_TEST(test_admin_setup_and_approval_tells_all_admins);
-    RUN_TEST(test_no_thanks_ends_monitor_setup);
-    RUN_TEST(test_a_contact_can_also_become_a_monitor);
+    RUN_TEST(test_no_thanks_ends_admin_setup);
+    RUN_TEST(test_a_contact_can_also_become_an_admin);
     RUN_TEST(test_contact_changes_their_details_with_me);
     RUN_TEST(test_me_is_only_for_contacts);
     RUN_TEST(test_contact_removed_during_me_is_dropped);
@@ -1664,7 +1756,7 @@ int main() {
     RUN_TEST(test_name_change_runs_out_after_7_days);
     RUN_TEST(test_photo_change_runs_out_and_is_deleted);
     RUN_TEST(test_waiting_from_before_the_clock_was_set_counts_from_when_it_is);
-    RUN_TEST(test_monitor_requests_do_not_run_out);
+    RUN_TEST(test_admin_requests_are_reminded_and_run_out);
     RUN_TEST(test_stray_pending_photos_are_deleted);
     RUN_TEST(test_pending_store_changes_and_old_lines);
     return UNITY_END();

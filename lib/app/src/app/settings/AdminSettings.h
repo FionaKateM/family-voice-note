@@ -19,9 +19,11 @@ namespace fvb {
 // directly by typing, and most take the new value straight away:
 //
 //   /contacts                list, invite, remove
-//   /monitors [mode]         list, invite, remove, and the monitoring mode
-//                            (off, sent, received or all)
 //   /admins                  list, invite, remove
+//   /copies [mode]           which voice notes this admin gets a copy of
+//                            (off, sent, received or all); each admin has their own,
+//                            with no default. Admins who haven't chosen are
+//                            asked once, in Telegram, when the box is connected.
 //   /quiethours [from to]    e.g. /quiethours 19:00 07:00, or /quiethours off
 //   /timezone [country]      e.g. /timezone France
 //   /volume [percent]        voice volume
@@ -72,10 +74,14 @@ private:
     std::string setMaxRecording(uint32_t seconds);
     std::string setKeepDays(uint32_t days);
     std::string setChildName(const std::string& name, std::string& problem);
-    std::string setMonitorMode(MonitorMode mode);
+    std::string setCopyMode(int64_t admin, CopyMode mode);
     std::string setTimezone(const std::string& zone);
 
     void sendLastDeleted(Context& ctx);
+    // Asks every admin who hasn't chosen their copies, and hasn't been asked
+    // yet. Runs from the bot's timer.
+    void askAboutCopies(Context& ctx);
+    void onCopiesButton(Context& ctx, const std::string& data);
     // A direct command with no argument (or one it couldn't use): opens that
     // part of the menu.
     void open(Context& ctx, const std::string& page, const std::string& typed = "");

@@ -7,6 +7,7 @@
 #include "app/Version.h"
 #include "app/audio/Volume.h"
 #include "app/bot/Pickers.h"
+#include "app/settings/Copies.h"
 #include "app/storage/TextRecord.h"
 #include "app/time/TimeChecks.h"
 #include "app/time/TimeZones.h"
@@ -22,6 +23,8 @@ namespace {
 const char* kUseButtons = "Tap one of the buttons above, or send /cancel to stop.";
 const char* kButtonGone = "This button no longer works.";
 const char* kBack = "\xE2\x86\x90 Back";      // ← Back
+// Buttons on the question sent to admins who haven't chosen their copies.
+constexpr const char* kCopiesPrefix = "copies";
 const char* kTick = "\xE2\x9C\x93 ";           // ✓
 const char* kEnDash = " \xE2\x80\x93 ";        // –
 
@@ -89,25 +92,6 @@ std::string recordingLabel(uint32_t seconds) {
     return std::to_string(seconds / 60) + " min";
 }
 
-const char* monitorModeText(MonitorMode mode) {
-    switch (mode) {
-        case MonitorMode::Off: return "Off";
-        case MonitorMode::SentOnly: return "Sent only";
-        case MonitorMode::ReceivedOnly: return "Received only";
-        case MonitorMode::All: return "All";
-    }
-    return "Off";
-}
-
-bool parseMonitorMode(const std::string& typed, MonitorMode& out) {
-    const std::string w = lower(text::trim(typed));
-    if (w == "off" || w == "none") out = MonitorMode::Off;
-    else if (w == "sent" || w == "sent only") out = MonitorMode::SentOnly;
-    else if (w == "received" || w == "received only") out = MonitorMode::ReceivedOnly;
-    else if (w == "all" || w == "both") out = MonitorMode::All;
-    else return false;
-    return true;
-}
 
 std::string personName(const Person& p) { return p.name.empty() ? "Someone with no name yet" : p.name; }
 
@@ -167,8 +151,7 @@ std::string describeSeconds(uint32_t seconds) {
 // One message that changes in place as the admin taps through it. The page
 // they're on is the conversation step:
 //
-//   main, contacts, monitors, mode, admins, remove_contact, remove_monitor,
-//   remove_admin, confirm, quiet, quiet_start, quiet_end, zone, zone_pick,
+//   main, contacts, copies, admins, remove_contact, remove_admin, confirm, quiet, quiet_start, quiet_end, zone, zone_pick,
 //   voice, alert, maxrec, keep, name, status
 //
 // After a change is saved it goes back to the main page, saying what changed.
@@ -261,7 +244,7 @@ public:
                 return Outcome::Continue;
             }
             static const std::set<std::string> kPages = {
-                "main",  "contacts", "monitors", "mode",   "admins", "remove_contact", "remove_monitor",
+                "main",  "contacts", "copies", "admins", "remove_contact",
                 "remove_admin", "quiet", "quiet_start", "zone", "voice", "alert", "maxrec", "keep", "name", "status"};
             if (kPages.count(page)) {
                 show(ctx, state, page);
@@ -269,9 +252,7 @@ public:
             }
         }
         if (value.size() == 5 && value.compare(0, 4, "inv:") == 0) {
-            const InviteRole role = value[4] == 'm' ? InviteRole::Monitor
-                                    : value[4] == 'a' ? InviteRole::Admin
-                                                      : InviteRole::Contact;
+            const InviteRole role = value[4] == 'a' ? InviteRole::Admin : InviteRole::Contact;
             ctx.editButtonMessage("Settings closed.");
             // A contact can be the admin themselves (Me or Someone else).
             if (role == InviteRole::Contact) {
@@ -291,7 +272,7 @@ public:
             s_.sendLastDeleted(ctx);
             return Outcome::Finished;
         }
-        if ((value.compare(0, 3, "rc:") == 0 || value.compare(0, 3, "rm:") == 0 || value.compare(0, 3, "ra:") == 0) &&
+        if ((value.compare(0, 3, "rc:") == 0 || value.compare(0, 3, "ra:") == 0) &&
             value.size() > 3) {
             state.set("remove_kind", value.substr(0, 2));
             state.set("remove_id", value.substr(3));
@@ -300,8 +281,8 @@ public:
         }
         if (value == "cfm" && state.step == "confirm") return remove(ctx, state);
 
-        if (value.compare(0, 5, "mode:") == 0 && text::parseUint(value.substr(5), n) && n <= 3) {
-            return saved(ctx, state, s_.setMonitorMode(static_cast<MonitorMode>(n)));
+        if (value.compare(0, 5, "copy:") == 0 && text::parseUint(value.substr(5), n) && n <= 3) {
+            return saved(ctx, state, s_.setCopyMode(ctx.sender().userId, static_cast<CopyMode>(n)));
         }
         if (value.compare(0, 4, "vol:") == 0 && text::parseUint(value.substr(4), n) && n <= 100) {
             return saved(ctx, state, s_.setVolume(false, static_cast<uint8_t>(n)));
@@ -395,13 +376,6 @@ private:
             ctx.log().info("An admin removed contact " + std::to_string(c.number));
             return saved(ctx, state, c.name + " has been removed from " + box + ".");
         }
-        if (kind == "rm") {
-            Person p;
-            if (!find(people.monitors(), id, p)) return saved(ctx, state, "They've already been removed.");
-            if (!people.removeMonitor(id)) return saved(ctx, state, "");
-            ctx.log().info("An admin removed a monitor");
-            return saved(ctx, state, personName(p) + " is no longer a monitor.");
-        }
         if (kind == "ra") {
             Person p;
             if (!find(people.admins(), id, p)) return saved(ctx, state, "They've already been removed.");
@@ -472,39 +446,19 @@ private:
             k.push_back({ctx.button(kBack, "go:contacts")});
             return buttons.empty() ? "There are no contacts to remove." : "Which contact do you want to remove?";
         }
-        if (page == "monitors") {
-            const auto monitors = people.monitors();
-            std::string text = std::string("Monitoring: ") + monitorModeText(settings.monitorMode()) + ".\n\nMonitors (" +
-                               std::to_string(monitors.size()) + " of " + std::to_string(People::kMaxMonitors) + "):";
-            if (monitors.empty()) text += "\nNone yet.";
-            for (const auto& m : monitors) text += "\n" + personName(m);
-            k.push_back({ctx.button("Change what monitors get", "go:mode")});
-            k.push_back({ctx.button("Invite a monitor", "inv:m")});
-            if (!monitors.empty()) k.push_back({ctx.button("Remove a monitor", "go:remove_monitor")});
-            k.push_back({back});
-            return text;
-        }
-        if (page == "mode") {
-            const MonitorMode current = settings.monitorMode();
+        if (page == "copies") {
+            // Each admin's own setting, so it's about the admin looking at it.
+            const CopyMode current = people.copyMode(ctx.sender().userId);
             std::vector<InlineButton> buttons;
             for (int m = 0; m <= 3; ++m) {
-                const MonitorMode mode = static_cast<MonitorMode>(m);
-                buttons.push_back(ctx.button(std::string(mode == current ? kTick : "") + monitorModeText(mode),
-                                             "mode:" + std::to_string(m)));
+                const CopyMode mode = static_cast<CopyMode>(m);
+                buttons.push_back(ctx.button(std::string(mode == current ? kTick : "") + copies::label(mode),
+                                             "copy:" + std::to_string(m)));
             }
             k = inRows(buttons, 2);
-            k.push_back({ctx.button(kBack, "go:monitors")});
-            return "Which voice notes should monitors get copies of?\n\nSent only: the ones " + child() +
-                   " sends.\nReceived only: the ones " + child() + " receives.\nAll: both.";
-        }
-        if (page == "remove_monitor") {
-            std::vector<InlineButton> buttons;
-            for (const auto& m : people.monitors()) {
-                buttons.push_back(ctx.button(personName(m), "rm:" + std::to_string(m.telegramId)));
-            }
-            k = inRows(buttons, 2);
-            k.push_back({ctx.button(kBack, "go:monitors")});
-            return buttons.empty() ? "There are no monitors to remove." : "Which monitor do you want to remove?";
+            k.push_back({back});
+            return std::string("Your copies of voice notes: ") + copies::label(current) + ".\n\n" +
+                   copies::question(child());
         }
         if (page == "admins") {
             const auto admins = people.admins();
@@ -541,11 +495,9 @@ private:
                 backTo = "go:contacts";
             } else {
                 Person p;
-                const bool admin = kind == "ra";
-                find(admin ? people.admins() : people.monitors(), id, p);
-                text = "Remove " + personName(p) + (id == ctx.sender().userId ? " (you)" : "") + " as " +
-                       (admin ? "an admin" : "a monitor") + "?";
-                backTo = admin ? "go:admins" : "go:monitors";
+                find(people.admins(), id, p);
+                text = "Remove " + personName(p) + (id == ctx.sender().userId ? " (you)" : "") + " as an admin?";
+                backTo = "go:admins";
             }
             k.push_back({ctx.button("Yes, remove", "cfm"), ctx.button("No", backTo)});
             return text;
@@ -637,7 +589,7 @@ private:
         // The main page.
         state.step = "main";
         k = {
-            {ctx.button("Contacts", "go:contacts"), ctx.button("Monitors", "go:monitors"), ctx.button("Admins", "go:admins")},
+            {ctx.button("Contacts", "go:contacts"), ctx.button("Admins", "go:admins"), ctx.button("My copies", "go:copies")},
             {ctx.button("Quiet hours", "go:quiet"), ctx.button("Time zone", "go:zone")},
             {ctx.button("Voice volume", "go:voice"), ctx.button("Alert volume", "go:alert")},
             {ctx.button("Max recording", "go:maxrec"), ctx.button("Keep messages", "go:keep")},
@@ -670,15 +622,20 @@ AdminSettings::AdminSettings(Bot& bot, Storage& storage, InviteFlows& invites, F
                     [this](Context& ctx, const std::string&) { open(ctx, "contacts"); });
     bot_.addCommand("admins", Roles::kAdmin, "",
                     [this](Context& ctx, const std::string&) { open(ctx, "admins"); });
-    bot_.addCommand("monitors", Roles::kAdmin, "",
+    // Admins who haven't chosen their copies are asked, once, when the box is
+    // connected. The buttons work for whoever presses them.
+    bot_.addTimer([this](Context& ctx) { askAboutCopies(ctx); });
+    bot_.addButtons(kCopiesPrefix, Roles::kAdmin, [this](Context& ctx, const std::string& data) { onCopiesButton(ctx, data); });
+    // Sets it for the admin who sends it.
+    bot_.addCommand("copies", Roles::kAdmin, "",
                     [this](Context& ctx, const std::string& arg) {
-                        MonitorMode mode;
-                        if (arg.empty()) return open(ctx, "monitors");
-                        if (!parseMonitorMode(arg, mode)) {
-                            ctx.reply("Send /monitors off, /monitors sent, /monitors received or /monitors all.");
+                        CopyMode mode;
+                        if (arg.empty()) return open(ctx, "copies");
+                        if (!copies::parse(arg, mode)) {
+                            ctx.reply("Send /copies off, /copies sent, /copies received or /copies all.");
                             return;
                         }
-                        const std::string done = setMonitorMode(mode);
+                        const std::string done = setCopyMode(ctx.sender().userId, mode);
                         ctx.reply(done.empty() ? "Sorry, I couldn't save that." : done);
                     });
     bot_.addCommand("quiethours", Roles::kAdmin, "",
@@ -803,16 +760,49 @@ std::string AdminSettings::setKeepDays(uint32_t days) {
     return "Voice notes are now " + keepText(days) + ".";
 }
 
-std::string AdminSettings::setMonitorMode(MonitorMode mode) {
-    if (!storage_.settings.setMonitorMode(mode)) return "";
-    switch (mode) {
-        case MonitorMode::Off: return "Monitoring is now off.";
-        case MonitorMode::SentOnly: return "Monitors now get copies of voice notes " + storage_.settings.childName() + " sends.";
-        case MonitorMode::ReceivedOnly:
-            return "Monitors now get copies of voice notes " + storage_.settings.childName() + " receives.";
-        case MonitorMode::All: return "Monitors now get copies of all voice notes.";
+std::string AdminSettings::setCopyMode(int64_t admin, CopyMode mode) {
+    if (mode == CopyMode::NotChosen || !storage_.people.setCopyMode(admin, mode)) return "";
+    return copies::confirmation(storage_.settings.childName(), mode);
+}
+
+// ---------------------------------------------------------------------------
+// Asking admins who haven't chosen their copies
+
+void AdminSettings::askAboutCopies(Context& ctx) {
+    const std::string child = storage_.settings.childName();
+    for (const auto& admin : storage_.people.admins()) {
+        if (admin.copies != CopyMode::NotChosen || admin.askedAboutCopies) continue;
+        std::vector<InlineButton> buttons;
+        for (int m = 0; m <= 3; ++m) {
+            const CopyMode mode = static_cast<CopyMode>(m);
+            buttons.push_back(InlineButton{copies::label(mode), std::string(kCopiesPrefix) + ":" + std::to_string(m)});
+        }
+        const InlineKeyboard keyboard = inRows(buttons, 2);
+        // There's no default: they get no copies until they choose.
+        const std::string ask = "Admins of " + child + "'s box can get copies of " + child +
+                                "'s voice notes. You won't get any until you choose.\n\n" + copies::question(child);
+        if (!ctx.telegram().sendMessage(admin.telegramId, ask, &keyboard)) {
+            ctx.log().warning("Couldn't ask an admin about copies; will try again");
+            return;  // probably offline: try again next time
+        }
+        storage_.people.setAskedAboutCopies(admin.telegramId);
+        ctx.log().info("Asked an admin which voice notes they'd like copies of");
     }
-    return "";
+}
+
+void AdminSettings::onCopiesButton(Context& ctx, const std::string& data) {
+    uint64_t n = 0;
+    if (!text::parseUint(data, n) || n > 3) {
+        ctx.popup("This button no longer works.");
+        return;
+    }
+    const std::string done = setCopyMode(ctx.sender().userId, static_cast<CopyMode>(n));
+    if (done.empty()) {
+        ctx.popup("Sorry, I couldn't save that. Try again in a minute.");
+        return;
+    }
+    ctx.editButtonMessage(done + " You can change it any time with /copies.");
+    ctx.popup("Saved");
 }
 
 std::string AdminSettings::setTimezone(const std::string& zone) {

@@ -9,6 +9,11 @@ namespace fvb {
 void App::begin() {
     hw_.log.info("Family Voice Box " + firmwareVersion() + " starting");
 
+    // Monitors are no longer a role: each admin chooses their own copies.
+    // Forget what older versions saved about them.
+    storage_.people.forgetOldMonitors();
+    storage_.settings.forgetOldMonitorMode();
+
     hw_.leds.setAll(Colour{0, 0, 0});
     hw_.leds.show();
 

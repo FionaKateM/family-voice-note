@@ -9,6 +9,7 @@
 
 #include "app/bot/Pickers.h"
 #include "app/invites/InviteFlows.h"
+#include "app/settings/Copies.h"
 #include "app/storage/Paths.h"
 #include "app/storage/TextRecord.h"
 
@@ -35,10 +36,6 @@ std::string lower(std::string s) {
 
 std::string firstNameOf(const Sender& sender) { return sender.firstName.empty() ? "An admin" : sender.firstName; }
 
-// Expiring applies to new contacts and to name and photo changes. Monitors and
-// admins waiting to join wait until someone answers, as before.
-bool canExpire(const PendingApproval& p) { return p.isChange() || p.role == InviteRole::Contact; }
-
 // "new name (Nana)" or "new photo".
 std::string whatChanged(const PendingApproval& p) {
     return p.kind == Kind::Name ? "new name (" + p.details.name + ")" : "new photo";
@@ -50,8 +47,7 @@ std::string whatChanged(const PendingApproval& p) {
 
 namespace {
 // What to call the person in messages to admins: what the child calls a
-// contact (their current name, for a change), or the Telegram name of a
-// monitor or admin.
+// contact (their current name, for a change), or the Telegram name of an admin.
 std::string labelFor(const PendingApproval& p, const People& people) {
     if (p.isChange()) {
         Contact c;
@@ -127,8 +123,6 @@ std::string InviteFlows::askText(const PendingApproval& request) const {
             if (!request.hasPhoto) text += "\nPhoto: I couldn't download it. They can send it again with /me.";
             return text;
         }
-        case InviteRole::Monitor:
-            return who + " wants to be a monitor and get copies of " + child + "'s voice notes. Approve?";
         case InviteRole::Admin:
             return who + " wants to be an admin of " + child + "'s box. Approve?";
     }
@@ -278,23 +272,19 @@ void InviteFlows::decideJoin(Context& ctx, PendingApproval& request, bool yes) {
                           " a voice note any time.\n\nTo change your name, time zone, sleep hours or photo, send /me.";
                 break;
             }
-            case InviteRole::Monitor:
-                if (!people.isMonitor(request.userId) && people.monitors().size() >= People::kMaxMonitors) {
-                    ctx.popup("The box already has the most monitors it can hold. Remove one first.");
-                    return;
-                }
-                added = people.addMonitor(Person{request.userId, request.details.name});
-                welcome = "You're all set. While monitoring is switched on, you'll get copies of " + child +
-                          "'s voice notes.";
-                if (storage_.settings.monitorMode() == MonitorMode::Off) welcome += " It's switched off at the moment.";
-                break;
             case InviteRole::Admin:
                 if (!people.isAdmin(request.userId) && people.admins().size() >= People::kMaxAdmins) {
                     ctx.popup("The box already has the most admins it can hold. Remove one first.");
                     return;
                 }
-                added = people.addAdmin(Person{request.userId, request.details.name});
+                added = people.addAdmin(Person{request.userId, request.details.name, request.copies});
                 welcome = "You're now an admin of " + child + "'s box. Send /help to see what you can do.";
+                // A request from before admins chose during setup has no
+                // choice: they're asked separately (AdminSettings).
+                if (request.copies != CopyMode::NotChosen) {
+                    welcome += "\n\nCopies of " + child + "'s voice notes: " + copies::label(request.copies) +
+                               ". To change it, send /copies.";
+                }
                 break;
         }
         if (!added) {
@@ -504,13 +494,15 @@ void InviteFlows::expire(Context& ctx, const PendingApproval& request) {
     } else {
         forAdmins = "Nobody answered within 7 days, so " + who +
                     "'s request ran out. They've been told to ask for a new invite link.";
+        const std::string wanted = request.role == InviteRole::Admin ? "help look after " + child + "'s box"
+                                                                     : "send voice notes to " + child;
         forThem = child + "'s parents didn't approve or turn down your request within a week, so it has run out. "
-                  "If you'd still like to send voice notes to " + child + ", ask the family for a new invite link.";
+                  "If you'd still like to " + wanted + ", ask the family for a new invite link.";
     }
     closeAdminMessages(ctx, request, forAdmins);
     if (!ctx.telegram().sendMessage(request.userId, forThem)) ctx.log().warning("Couldn't tell someone their request ran out");
     forget(request);
-    ctx.log().info(std::string("A ") + (request.isChange() ? "change" : "new contact") +
+    ctx.log().info(std::string("A ") + (request.isChange() ? "change" : std::string("new ") + toString(request.role)) +
                    " ran out after 7 days with no answer");
 }
 
@@ -522,17 +514,15 @@ void InviteFlows::checkWaiting(Context& ctx) {
 
     std::set<std::string> keep;
     for (PendingApproval request : pending_.all()) {
-        if (canExpire(request)) {
-            if (request.createdAt == 0) {
-                // Sent before the clock was set: count from now.
-                request.createdAt = now;
-                pending_.save(request);
-            } else if (now - request.createdAt >= kExpireAfterSeconds) {
-                expire(ctx, request);
-                continue;
-            } else if (now - request.createdAt >= kRemindAfterSeconds && request.remindedAt == 0) {
-                remind(ctx, request, now);
-            }
+        if (request.createdAt == 0) {
+            // Sent before the clock was set: count from now.
+            request.createdAt = now;
+            pending_.save(request);
+        } else if (now - request.createdAt >= kExpireAfterSeconds) {
+            expire(ctx, request);
+            continue;
+        } else if (now - request.createdAt >= kRemindAfterSeconds && request.remindedAt == 0) {
+            remind(ctx, request, now);
         }
         if (request.hasPhoto) keep.insert(std::to_string(request.id) + ".jpg");
     }

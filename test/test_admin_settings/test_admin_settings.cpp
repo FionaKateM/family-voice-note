@@ -25,8 +25,8 @@ using namespace fvb::telegram;
 
 static const long long kAdmin = 1001;
 static const long long kOtherAdmin = 1002;
+static const long long kThirdAdmin = 1003;
 static const long long kContact = 2002;
-static const long long kMonitor = 3003;
 static const int64_t kNow = 1790000000;  // Monday 21 September 2026, 14:13 UTC
 
 // Answers each Bot API method the way Telegram would.
@@ -46,6 +46,7 @@ public:
         }
         if (method == "getMe") return telegramOk(R"({"id":42,"is_bot":true,"first_name":"Box","username":"TestBoxBot"})");
         if (method == "sendMessage") {
+            if (failSending) return networkDown();
             JsonDocument b;
             deserializeJson(b, req.body);
             const long long chat = b["chat_id"].as<long long>();
@@ -66,6 +67,7 @@ public:
     std::deque<std::string> batches;
     long long lastMessageId = 500;
     bool failVoice = false;
+    bool failSending = false;
 };
 
 static FakeHardware* hw;
@@ -104,9 +106,10 @@ void setUp() {
     storage.reset(new Storage(hw->files, hw->settings));
     storage->settings.setChildName("Child");
     storage->settings.setTimezone("Europe/London");
-    storage->people.addAdmin(Person{kAdmin, "Parent"});
-    storage->people.addAdmin(Person{kOtherAdmin, "Alex"});
-    storage->people.addMonitor(Person{kMonitor, "Pat"});
+    // Both have already chosen their copies, so the box doesn't ask them
+    // (see the copies tests for that).
+    storage->people.addAdmin(Person{kAdmin, "Parent", CopyMode::Off});
+    storage->people.addAdmin(Person{kOtherAdmin, "Alex", CopyMode::Off});
     Contact granny;
     granny.telegramId = kContact;
     granny.name = "Granny";
@@ -259,7 +262,7 @@ static LocationGuess guessFor(const char* country, const char* zone = nullptr) {
 void test_settings_menu_is_for_admins_only() {
     say(kAdmin, "/settings");
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Settings for Child's box"));
-    for (const char* label : {"Contacts", "Monitors", "Admins", "Quiet hours", "Time zone", "Voice volume",
+    for (const char* label : {"Contacts", "Admins", "My copies", "Quiet hours", "Time zone", "Voice volume",
                               "Alert volume", "Max recording", "Keep messages", "Child's name", "Status",
                               "Last deleted", "Done"}) {
         TEST_ASSERT_TRUE_MESSAGE(hasButton(label), label);
@@ -278,7 +281,7 @@ void test_settings_commands_are_in_admin_help_only() {
     for (const char* c : {"/settings", "/status", "/trash"}) TEST_ASSERT_TRUE_MESSAGE(contains(help, c), c);
     // The single-setting shortcuts still work but aren't listed, to keep /help short.
     for (const char* c : {"/quiethours", "/timezone", "/volume", "/alertvolume", "/maxrecording", "/keepmessages",
-                          "/childname", "/contacts", "/monitors", "/admins"}) {
+                          "/childname", "/contacts", "/copies", "/admins"}) {
         TEST_ASSERT_FALSE_MESSAGE(contains(help, c), c);
     }
     say(kContact, "/help");
@@ -360,11 +363,31 @@ void test_direct_commands_change_settings() {
     TEST_ASSERT_EQUAL_STRING("The bot now calls the child Sam.", lastReply(kAdmin).c_str());
     TEST_ASSERT_EQUAL_STRING("Sam", storage->settings.childName().c_str());
 
-    say(kAdmin, "/monitors all");
-    TEST_ASSERT_TRUE(storage->settings.monitorMode() == MonitorMode::All);
-    say(kAdmin, "/monitors sometimes");
-    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "/monitors off"));
-    TEST_ASSERT_TRUE(storage->settings.monitorMode() == MonitorMode::All);
+    say(kAdmin, "/copies all");
+    TEST_ASSERT_EQUAL_STRING("You'll now get a copy of all of Sam's voice notes.", lastReply(kAdmin).c_str());
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::All);
+    say(kAdmin, "/copies sometimes");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "/copies off"));
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::All);
+}
+
+void test_copies_command_is_each_admins_own() {
+    say(kAdmin, "/copies sent");
+    TEST_ASSERT_EQUAL_STRING("You'll now get a copy of each voice note Child sends.", lastReply(kAdmin).c_str());
+    say(kOtherAdmin, "/copies received");
+    TEST_ASSERT_EQUAL_STRING("You'll now get a copy of each voice note Child receives.", lastReply(kOtherAdmin).c_str());
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::SentOnly);
+    TEST_ASSERT_TRUE(storage->people.copyMode(kOtherAdmin) == CopyMode::ReceivedOnly);
+    say(kAdmin, "/copies off");
+    TEST_ASSERT_EQUAL_STRING("You won't get copies of Child's voice notes.", lastReply(kAdmin).c_str());
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::Off);
+    TEST_ASSERT_TRUE(storage->people.copyMode(kOtherAdmin) == CopyMode::ReceivedOnly);
+
+    // Admins only, and /monitors has gone.
+    say(kContact, "/copies all");
+    TEST_ASSERT_EQUAL_STRING("Only admins can use /copies.", lastReply(kContact).c_str());
+    say(kAdmin, "/monitors");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "I don't know /monitors"));
 }
 
 void test_direct_command_without_a_value_opens_that_page() {
@@ -407,20 +430,27 @@ void test_turning_quiet_hours_off() {
     TEST_ASSERT_EQUAL(storage->settings.quietStart(), storage->settings.quietEnd());
 }
 
-void test_keep_messages_and_monitor_mode_from_the_menu() {
+void test_keep_messages_and_copies_from_the_menu() {
     say(kAdmin, "/settings");
     tap(kAdmin, "Keep messages");
     TEST_ASSERT_TRUE(contains(lastEdit(), "removed from the box after 60 days"));
     tap(kAdmin, "1 year");
     TEST_ASSERT_EQUAL(365, storage->settings.keepDays());
 
-    tap(kAdmin, "Monitors");
-    TEST_ASSERT_TRUE(contains(lastEdit(), "Monitoring: Off."));
-    TEST_ASSERT_TRUE(contains(lastEdit(), "Pat"));
-    tap(kAdmin, "Change what monitors get");
+    tap(kAdmin, "My copies");
+    TEST_ASSERT_TRUE(contains(lastEdit(), "Your copies of voice notes: Off."));
+    TEST_ASSERT_TRUE(contains(lastEdit(), "Each admin chooses their own"));
+    TEST_ASSERT_TRUE(hasButton("\xE2\x9C\x93 Off"));  // ticked
     tap(kAdmin, "Received only");
-    TEST_ASSERT_TRUE(storage->settings.monitorMode() == MonitorMode::ReceivedOnly);
-    TEST_ASSERT_TRUE(contains(lastEdit(), "Monitors now get copies of voice notes Child receives."));
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::ReceivedOnly);
+    TEST_ASSERT_TRUE(storage->people.copyMode(kOtherAdmin) == CopyMode::Off);
+    TEST_ASSERT_TRUE(contains(lastEdit(), "You'll now get a copy of each voice note Child receives."));
+
+    // The page shows the admin's own setting.
+    tap(kAdmin, "My copies");
+    TEST_ASSERT_TRUE(contains(lastEdit(), "Your copies of voice notes: Received only."));
+    say(kOtherAdmin, "/copies");
+    TEST_ASSERT_TRUE(contains(lastReply(kOtherAdmin), "Your copies of voice notes: Off."));
 }
 
 void test_changing_the_childs_name() {
@@ -489,18 +519,8 @@ void test_removing_a_contact_needs_confirming() {
     TEST_ASSERT_TRUE(storage->people.wasRemoved(kContact));
 }
 
-void test_removing_a_monitor() {
-    say(kAdmin, "/monitors");
-    tap(kAdmin, "Remove a monitor");
-    tap(kAdmin, "Pat");
-    tap(kAdmin, "Yes, remove");
-    TEST_ASSERT_FALSE(storage->people.isMonitor(kMonitor));
-    TEST_ASSERT_TRUE(contains(lastEdit(), "Pat is no longer a monitor."));
-    TEST_ASSERT_FALSE(storage->people.wasRemoved(kMonitor));  // only contacts are remembered
-}
-
 void test_removing_an_admin_tells_everyone() {
-    storage->people.addAdmin(Person{4004, "Sam"});
+    storage->people.addAdmin(Person{4004, "Sam", CopyMode::All});
     say(kAdmin, "/admins");
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Parent (you)"));
     tap(kAdmin, "Remove an admin");
@@ -776,6 +796,77 @@ void test_describing_seconds() {
     TEST_ASSERT_EQUAL_STRING("1 second", describeSeconds(1).c_str());
 }
 
+// ---------------------------------------------------------------------------
+// Admins who haven't chosen their copies (no default)
+
+// Moves the clock on and lets the bot's timer run, with nothing arriving.
+static void idle() {
+    net->requests.clear();
+    bot->step();
+}
+
+static std::string copiesButton(const std::string& label) {
+    for (const auto& b : lastButtons()) {
+        if (b.first == label) return b.second;
+    }
+    TEST_FAIL_MESSAGE(("no button called " + label).c_str());
+    return "";
+}
+
+void test_admin_who_has_not_chosen_is_asked_once() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});  // like the first admin from setup.txt
+    TEST_ASSERT_TRUE(storage->people.copyMode(kThirdAdmin) == CopyMode::NotChosen);
+    idle();
+    const auto asked = replies(kThirdAdmin);
+    TEST_ASSERT_EQUAL(1, asked.size());
+    TEST_ASSERT_TRUE(contains(asked[0], "You won't get any until you choose."));
+    TEST_ASSERT_TRUE(contains(asked[0], "Which of Child's voice notes would you like a copy of?"));
+    for (const char* label : {"Off", "Sent only", "Received only", "All"}) {
+        TEST_ASSERT_TRUE_MESSAGE(hasButton(label), label);
+    }
+    // Admins who have chosen aren't asked.
+    TEST_ASSERT_EQUAL(0, replies(kAdmin).size());
+
+    // Only once, even if they don't answer, and after a restart.
+    idle();
+    restart();
+    idle();
+    TEST_ASSERT_EQUAL(0, replies(kThirdAdmin).size());
+}
+
+void test_answering_the_copies_question() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});
+    idle();
+    const std::string sentOnly = copiesButton("Sent only");
+    press(kThirdAdmin, sentOnly);
+    TEST_ASSERT_TRUE(storage->people.copyMode(kThirdAdmin) == CopyMode::SentOnly);
+    TEST_ASSERT_EQUAL_STRING(
+        "You'll now get a copy of each voice note Child sends. You can change it any time with /copies.",
+        lastEdit().c_str());
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::Off);  // only their own
+}
+
+void test_not_chosen_shows_with_no_tick() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});
+    idle();
+    say(kThirdAdmin, "/copies");
+    TEST_ASSERT_TRUE(contains(lastReply(kThirdAdmin), "Your copies of voice notes: Not chosen yet."));
+    for (const auto& b : lastButtons()) TEST_ASSERT_FALSE(contains(b.first, "\xE2\x9C\x93"));
+    say(kThirdAdmin, "/copies all");
+    TEST_ASSERT_TRUE(storage->people.copyMode(kThirdAdmin) == CopyMode::All);
+}
+
+void test_asking_waits_until_telegram_can_be_reached() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});
+    net->failSending = true;
+    idle();
+    TEST_ASSERT_FALSE(storage->people.admins()[2].askedAboutCopies);
+    net->failSending = false;
+    idle();
+    TEST_ASSERT_EQUAL(1, replies(kThirdAdmin).size());
+    TEST_ASSERT_TRUE(storage->people.admins()[2].askedAboutCopies);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_settings_menu_is_for_admins_only);
@@ -786,14 +877,14 @@ int main() {
     RUN_TEST(test_direct_command_without_a_value_opens_that_page);
     RUN_TEST(test_quiet_hours_with_the_hour_pickers);
     RUN_TEST(test_turning_quiet_hours_off);
-    RUN_TEST(test_keep_messages_and_monitor_mode_from_the_menu);
+    RUN_TEST(test_keep_messages_and_copies_from_the_menu);
+    RUN_TEST(test_copies_command_is_each_admins_own);
     RUN_TEST(test_changing_the_childs_name);
     RUN_TEST(test_changing_the_time_zone_from_the_menu);
     RUN_TEST(test_timezone_command_with_a_country_with_several_zones);
     RUN_TEST(test_menu_carries_on_after_a_restart);
     RUN_TEST(test_update_button_in_the_menu);
     RUN_TEST(test_removing_a_contact_needs_confirming);
-    RUN_TEST(test_removing_a_monitor);
     RUN_TEST(test_removing_an_admin_tells_everyone);
     RUN_TEST(test_admin_removing_themselves);
     RUN_TEST(test_last_admin_cannot_be_removed);
@@ -813,5 +904,9 @@ int main() {
     RUN_TEST(test_only_admins_can_answer);
     RUN_TEST(test_reading_typed_times);
     RUN_TEST(test_describing_seconds);
+    RUN_TEST(test_admin_who_has_not_chosen_is_asked_once);
+    RUN_TEST(test_answering_the_copies_question);
+    RUN_TEST(test_not_chosen_shows_with_no_tick);
+    RUN_TEST(test_asking_waits_until_telegram_can_be_reached);
     return UNITY_END();
 }

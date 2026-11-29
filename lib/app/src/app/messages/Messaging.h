@@ -13,7 +13,7 @@
 namespace fvb {
 
 // Voice notes in and out (section 7 of the requirements), the 👀 reaction and
-// monitor copies (section 11).
+// copies for admins (section 11).
 //
 // Coming in, from the bot:
 //   - A contact's voice note is queued to download. Once it's on the card it
@@ -24,7 +24,7 @@ namespace fvb {
 //
 // Going out, in the background:
 //   - The outbox: the child's recordings, sent as voice notes with their length.
-//   - Downloads, 👀 reactions, monitor copies and notices to admins (JobQueue).
+//   - Downloads, 👀 reactions, copies for admins and notices to admins (JobQueue).
 //
 // Everything that fails is tried again later, with longer gaps each time (see
 // retryDelayMs). The child's recordings are never given up on. If Telegram says
@@ -93,7 +93,7 @@ public:
     // How long to wait after the nth failed try (n starts at 1).
     static uint32_t retryDelayMs(uint32_t attempts);
 
-    // The caption on a monitor's copy, e.g. "Child to Granny, 14:32". The time is
+    // The caption on an admin's copy, e.g. "Child to Granny, 14:32". The time is
     // in the box's own timezone, and left off if that isn't known yet.
     std::string copyCaption(const std::string& from, const std::string& to, int64_t unixTime) const;
 
@@ -104,7 +104,8 @@ private:
     void finishSend(Task& task);
     void finishJob(Task& task);
     void finishDownload(Task& task);
-    // Queues a copy for every monitor, if the monitor setting includes this direction.
+    // Queues a copy for every admin whose own setting includes this direction,
+    // except an admin who is the contact.
     void queueCopies(StoredMessage::Direction direction, const Contact& contact, const std::string& fileId,
                      int64_t time);
     void queueNotice(int64_t chatId, const std::string& text);

@@ -113,7 +113,6 @@ std::string Bot::helpText(const Roles& roles) const {
     const std::string child = storage_.settings.childName();
     std::string out;
     if (roles.isContact()) out += "Send " + child + " a voice note any time.\n";
-    if (roles.isMonitor()) out += "You get copies of " + child + "'s voice notes when monitoring is switched on.\n";
     if (!out.empty()) out += "\n";
 
     out += "Commands:";

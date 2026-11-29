@@ -1,4 +1,4 @@
-// Settings and the admin, monitor and contact lists.
+// Settings and the admin and contact lists.
 
 #include <unity.h>
 
@@ -25,7 +25,6 @@ void test_defaults_match_requirements() {
     TEST_ASSERT_EQUAL(7 * 60, s.quietEnd());
     TEST_ASSERT_EQUAL(360, s.maxRecordingSeconds());
     TEST_ASSERT_EQUAL(60, s.keepDays());
-    TEST_ASSERT_TRUE(s.monitorMode() == MonitorMode::Off);
     TEST_ASSERT_FALSE(s.hasBotToken());
     TEST_ASSERT_EQUAL_STRING("", s.timezone().c_str());
     TEST_ASSERT_EQUAL(0, s.wifiNetworks().size());
@@ -40,7 +39,6 @@ void test_settings_are_saved() {
         TEST_ASSERT_TRUE(s.setQuietHours(20 * 60 + 30, 6 * 60));
         TEST_ASSERT_TRUE(s.setMaxRecordingSeconds(120));
         TEST_ASSERT_TRUE(s.setKeepDays(0));
-        TEST_ASSERT_TRUE(s.setMonitorMode(MonitorMode::SentOnly));
         TEST_ASSERT_TRUE(s.setTimezone("Europe/London"));
         TEST_ASSERT_TRUE(s.setChildName("  Child  "));
     }
@@ -51,7 +49,6 @@ void test_settings_are_saved() {
     TEST_ASSERT_EQUAL(6 * 60, again.quietEnd());
     TEST_ASSERT_EQUAL(120, again.maxRecordingSeconds());
     TEST_ASSERT_EQUAL(0, again.keepDays());
-    TEST_ASSERT_TRUE(again.monitorMode() == MonitorMode::SentOnly);
     TEST_ASSERT_EQUAL_STRING("Europe/London", again.timezone().c_str());
     TEST_ASSERT_EQUAL_STRING("Child", again.childName().c_str());
 }
@@ -79,11 +76,13 @@ void test_quiet_hours_can_cross_midnight_or_not() {
     TEST_ASSERT_EQUAL(15 * 60, s.quietEnd());
 }
 
-void test_unknown_monitor_mode_reads_as_off() {
+void test_old_monitor_mode_is_forgotten() {
     FakeSettingsStore store;
-    store.values["monitor_mode"] = "9";
+    store.values["monitor_mode"] = "3";
     DeviceSettings s(store);
-    TEST_ASSERT_TRUE(s.monitorMode() == MonitorMode::Off);
+    s.forgetOldMonitorMode();
+    TEST_ASSERT_FALSE(store.has("monitor_mode"));
+    s.forgetOldMonitorMode();  // nothing to do the second time
 }
 
 void test_wifi_newest_first_and_updates_password() {
@@ -123,7 +122,7 @@ void test_wifi_forgets_oldest_when_full() {
     TEST_ASSERT_EQUAL_STRING("Net2", list.back().ssid.c_str());
 }
 
-// ---- Admins and monitors ----
+// ---- Admins ----
 
 void test_admins_add_find_and_rename() {
     FakeSettingsStore store;
@@ -163,20 +162,64 @@ void test_admin_list_is_capped() {
     TEST_ASSERT_FALSE(p.addAdmin({999, "one too many"}));
 }
 
-void test_monitors_are_separate_from_admins() {
+void test_each_admin_has_their_own_copies_setting() {
     FakeSettingsStore store;
     People p(store);
     p.addAdmin({111, "Parent"});
-    TEST_ASSERT_TRUE(p.addMonitor({111, "Parent"}));
-    TEST_ASSERT_TRUE(p.addMonitor({222, "Other parent"}));
-    TEST_ASSERT_TRUE(p.isMonitor(222));
-    TEST_ASSERT_FALSE(p.isAdmin(222));
-    TEST_ASSERT_TRUE(p.removeMonitor(111));
+    p.addAdmin({222, "Other parent"});
+    // No default: not chosen until they do.
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::NotChosen);
+    TEST_ASSERT_FALSE(getsCopies(CopyMode::NotChosen));
+    TEST_ASSERT_TRUE(p.setCopyMode(111, CopyMode::SentOnly));
+    TEST_ASSERT_TRUE(p.setCopyMode(222, CopyMode::All));
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::SentOnly);
+    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::All);
+    // Kept when the name is filled in, and after a restart.
+    p.addAdmin({111, "Mum"});
+    People again(store);
+    TEST_ASSERT_TRUE(again.copyMode(111) == CopyMode::SentOnly);
+    TEST_ASSERT_EQUAL_STRING("Mum", again.admins()[0].name.c_str());
+    // Not for anyone else.
+    TEST_ASSERT_FALSE(p.setCopyMode(333, CopyMode::All));
+    TEST_ASSERT_TRUE(p.copyMode(333) == CopyMode::NotChosen);
+    // A removed admin's setting goes with them.
+    p.removeAdmin(222);
+    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::NotChosen);
+    // Being asked is remembered, and kept with the setting.
+    TEST_ASSERT_FALSE(p.admins()[0].askedAboutCopies);
+    TEST_ASSERT_TRUE(p.setAskedAboutCopies(111));
+    TEST_ASSERT_TRUE(People(store).admins()[0].askedAboutCopies);
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::SentOnly);
+    TEST_ASSERT_FALSE(p.setAskedAboutCopies(333));
+}
+
+void test_copy_wanted() {
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::Off, true));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::Off, false));
+    TEST_ASSERT_TRUE(copyWanted(CopyMode::SentOnly, true));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::SentOnly, false));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::ReceivedOnly, true));
+    TEST_ASSERT_TRUE(copyWanted(CopyMode::ReceivedOnly, false));
+    TEST_ASSERT_TRUE(copyWanted(CopyMode::All, true));
+    TEST_ASSERT_TRUE(copyWanted(CopyMode::All, false));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::NotChosen, true));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::NotChosen, false));
+}
+
+void test_admins_saved_by_older_versions_have_not_chosen() {
+    FakeSettingsStore store;
+    store.values["admins"] = "111\tParent\n222\tOther parent\n";  // no copies field
+    store.values["monitors"] = "111\tParent\n333\tGuardian\n";
+    People p(store);
+    TEST_ASSERT_EQUAL(2, p.admins().size());
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::NotChosen);
+    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::NotChosen);
+    TEST_ASSERT_FALSE(p.admins()[0].askedAboutCopies);
+    // Monitors are dropped; admins who were also monitors stay admins.
+    p.forgetOldMonitors();
+    TEST_ASSERT_FALSE(store.has("monitors"));
     TEST_ASSERT_TRUE(p.isAdmin(111));
-    TEST_ASSERT_FALSE(p.isMonitor(111));
-    // Monitors can all be removed; only admins have the last-one rule.
-    TEST_ASSERT_TRUE(p.removeMonitor(222));
-    TEST_ASSERT_EQUAL(0, p.monitors().size());
+    TEST_ASSERT_FALSE(p.isAdmin(333));
 }
 
 void test_big_telegram_ids_survive() {
@@ -357,14 +400,16 @@ int main(int, char**) {
     RUN_TEST(test_settings_are_saved);
     RUN_TEST(test_settings_refuse_nonsense);
     RUN_TEST(test_quiet_hours_can_cross_midnight_or_not);
-    RUN_TEST(test_unknown_monitor_mode_reads_as_off);
+    RUN_TEST(test_old_monitor_mode_is_forgotten);
     RUN_TEST(test_wifi_newest_first_and_updates_password);
     RUN_TEST(test_wifi_open_network_and_remove);
     RUN_TEST(test_wifi_forgets_oldest_when_full);
     RUN_TEST(test_admins_add_find_and_rename);
     RUN_TEST(test_last_admin_cannot_be_removed);
     RUN_TEST(test_admin_list_is_capped);
-    RUN_TEST(test_monitors_are_separate_from_admins);
+    RUN_TEST(test_each_admin_has_their_own_copies_setting);
+    RUN_TEST(test_copy_wanted);
+    RUN_TEST(test_admins_saved_by_older_versions_have_not_chosen);
     RUN_TEST(test_big_telegram_ids_survive);
     RUN_TEST(test_contacts_get_numbers_in_order);
     RUN_TEST(test_contact_numbers_are_never_reused);

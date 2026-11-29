@@ -14,7 +14,7 @@ struct Job {
     enum class Kind : uint8_t {
         Download,  // a contact's voice note to fetch and store as unread
         Reaction,  // the 👀 on a voice note the child has listened to
-        Copy,      // a copy of a voice note for a monitor
+        Copy,      // a copy of a voice note for an admin
         Notice,    // a text message, e.g. telling admins something couldn't be sent
     };
 
