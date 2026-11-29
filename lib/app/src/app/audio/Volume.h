@@ -31,11 +31,13 @@ namespace volume {
 // To change it after measuring: play the test sound (see the hardware check,
 // src/core2_check.cpp), read the loudness at 0.5 m, and take the difference
 // from the target off this number. For example, if it measures 88 dBA and the
-// target is 83 dBA, change -6 to -11. Then install the firmware again.
+// target is 83 dBA, take 5 off (0 becomes -5). Then install the firmware again.
 //
 // Target: no more than 80 to 85 dBA at 0.5 m (requirements section 4).
-// Not yet measured: -6 is a cautious starting point.
-constexpr int kHearingSafetyCapDb = -6;
+// Measured 29 Nov 2026 on the first Core2 (v1.0), with a phone app: 68 dBA at
+// -6 dB. So the speaker flat out (0) should be about 74 dBA, under the target,
+// and the cap is set to 0. Measure again at 0 to confirm, and on each new box.
+constexpr int kHearingSafetyCapDb = 0;
 // ===========================================================================
 
 // Voice volume: what the child hears voice notes at. 10% to 100% in steps of
