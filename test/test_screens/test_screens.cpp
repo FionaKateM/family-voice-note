@@ -594,18 +594,18 @@ void test_question_left_unanswered_is_binned_too() {
     TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
 }
 
-// ---- Playing on the home screen ----
+// ---- Playing on a contact's screen ----
 
-void test_tapping_photo_plays_oldest_unread_and_marks_it_heard_at_the_end() {
+void test_play_button_plays_oldest_unread_and_marks_it_heard_at_the_end() {
     Box box;
     const uint32_t granny = box.addContact("Granny");
     const uint32_t first = box.addUnread(granny, kNow - 60);
     box.addUnread(granny, kNow);
     box.start();
+    TEST_ASSERT_TRUE(box.hw.display.shows("2"));  // unread badge, on the list
     box.open();
-    TEST_ASSERT_TRUE(box.hw.display.shows("2"));  // unread badge
 
-    box.tap(kPhotoX, kPhotoY);
+    box.press(Button::Right);  // play
     TEST_ASSERT_EQUAL(first, box.screens.playingMessage());
     TEST_ASSERT_EQUAL(2, box.unread(granny));  // not heard until the end
 
@@ -630,8 +630,8 @@ void test_stopping_early_does_not_mark_heard() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.tap(kPhotoX, kPhotoY);
-    box.tap(kPhotoX, kPhotoY);  // stop
+    box.press(Button::Right);  // play
+    box.press(Button::Right);  // stop
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
     box.screens.tick();
     TEST_ASSERT_EQUAL(1, box.unread(granny));
@@ -645,7 +645,7 @@ void test_going_back_to_the_list_stops_playing_without_marking_heard() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.tap(kPhotoX, kPhotoY);
+    box.press(Button::Right);  // play
     TEST_ASSERT_FALSE(box.hw.audio.playing.empty());
     box.tap(20, 20);  // back
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
@@ -660,7 +660,7 @@ void test_with_nothing_unread_plays_newest() {
     const uint32_t newest = box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Delivered);
     box.start();
     box.open();
-    box.tap(kPhotoX, kPhotoY);
+    box.press(Button::Right);  // play
     TEST_ASSERT_EQUAL(newest, box.screens.playingMessage());
 
     box.finishPlaying();  // a sent message stays as it was
@@ -676,7 +676,7 @@ void test_message_that_will_not_play_is_left_unread() {
     box.start();
     box.open();
     box.hw.audio.canPlay = false;
-    box.tap(kPhotoX, kPhotoY);
+    box.press(Button::Right);  // play
     TEST_ASSERT_EQUAL(0, box.screens.playingMessage());
     box.screens.tick();
     TEST_ASSERT_EQUAL(1, box.unread(granny));
@@ -689,11 +689,53 @@ void test_recording_stops_playback_first() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.tap(kPhotoX, kPhotoY);
+    box.press(Button::Right);  // play
     box.press(Button::Middle);
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Recording);
     TEST_ASSERT_EQUAL(1, box.unread(granny));
+}
+
+void test_contact_screen_shows_the_last_three_messages_as_bubbles() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    for (int i = 0; i < 5; ++i) box.addUnread(granny, kNow - 3600 * (5 - i));
+    box.start();
+    box.open();
+    // Three bubbles, each with its length.
+    size_t lengths = 0;
+    for (const auto& text : box.hw.display.shown) lengths += text == "0:05" ? 1 : 0;
+    TEST_ASSERT_EQUAL(3, lengths);
+}
+
+void test_tapping_a_bubble_plays_that_message_and_tapping_again_stops_it() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny, kNow - 60);
+    const uint32_t sent = box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Delivered, kNow);
+    box.start();
+    box.open();
+    // Two messages sit at the bottom: theirs above (left), the child's below (right).
+    // Bubble rows start at 56 and are 46 apart, so with three shown the last
+    // two are at 102 and 148.
+    box.tap(300, 148 + 19);  // the child's own message, on the right
+    TEST_ASSERT_EQUAL(sent, box.screens.playingMessage());
+    box.tap(300, 148 + 19);  // again: stop
+    TEST_ASSERT_EQUAL(0, box.screens.playingMessage());
+    box.tap(20, 102 + 19);  // theirs, on the left
+    TEST_ASSERT_NOT_EQUAL(0, box.screens.playingMessage());
+    TEST_ASSERT_NOT_EQUAL(sent, box.screens.playingMessage());
+}
+
+void test_tapping_between_bubbles_does_nothing() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.start();
+    box.open();
+    box.tap(160, 70);  // empty space above the one bubble
+    TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
 }
 
 // ---- History ----
@@ -815,7 +857,7 @@ void test_leds_pulse_when_something_is_unread_and_go_off_once_heard() {
     box.wait(500);
     TEST_ASSERT_FALSE(box.hw.leds.allShown(Colour{}));
 
-    box.tap(kPhotoX, kPhotoY);
+    box.press(Button::Right);  // play
     box.finishPlaying();
     box.wait(Screens::kFrameMs);
     TEST_ASSERT_TRUE(box.hw.leds.allShown(Colour{}));
@@ -858,12 +900,15 @@ int main(int, char**) {
     RUN_TEST(test_review_left_alone_is_binned);
     RUN_TEST(test_review_timer_restarts_on_input_and_waits_for_playback);
     RUN_TEST(test_question_left_unanswered_is_binned_too);
-    RUN_TEST(test_tapping_photo_plays_oldest_unread_and_marks_it_heard_at_the_end);
+    RUN_TEST(test_play_button_plays_oldest_unread_and_marks_it_heard_at_the_end);
     RUN_TEST(test_stopping_early_does_not_mark_heard);
     RUN_TEST(test_going_back_to_the_list_stops_playing_without_marking_heard);
     RUN_TEST(test_with_nothing_unread_plays_newest);
     RUN_TEST(test_message_that_will_not_play_is_left_unread);
     RUN_TEST(test_recording_stops_playback_first);
+    RUN_TEST(test_contact_screen_shows_the_last_three_messages_as_bubbles);
+    RUN_TEST(test_tapping_a_bubble_plays_that_message_and_tapping_again_stops_it);
+    RUN_TEST(test_tapping_between_bubbles_does_nothing);
     RUN_TEST(test_history_lists_newest_first_and_plays_the_highlighted_message);
     RUN_TEST(test_history_tap_plays_that_row_and_back_returns_to_the_contact);
     RUN_TEST(test_history_scrolls_to_keep_the_selection_in_view);

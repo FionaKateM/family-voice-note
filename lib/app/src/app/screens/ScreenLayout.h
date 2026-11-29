@@ -29,14 +29,23 @@ constexpr int16_t kSidePhotoRadius = 34;
 constexpr int16_t kSidePhotoLeftX = 38;
 constexpr int16_t kSidePhotoRightX = 282;
 
-// A contact's screen: the photo stays where it was on the list. Back arrow
-// top left, history (a little list) top right, play button by the photo.
-constexpr int16_t kTopIconsBottom = 52;   // tap areas for the two top icons
-constexpr int16_t kBackIconRight = 56;
+// A contact's screen, laid out like a chat. A bar along the top: back arrow,
+// a small photo and their name, history (a little list) on the right. Under
+// it, the last few voice notes as bubbles: theirs on the left, the child's on
+// the right, oldest at the top.
+constexpr int16_t kTopIconsBottom = 48;   // the bar, and the tap areas in it
+constexpr int16_t kBackIconRight = 44;
 constexpr int16_t kHistoryIconLeft = 264;
-constexpr int16_t kPlayButtonX = kPhotoX + 50;
-constexpr int16_t kPlayButtonY = kPhotoY + 50;
-constexpr int16_t kPlayButtonRadius = 20;
+constexpr int16_t kBarPhotoX = 62;
+constexpr int16_t kBarPhotoY = 24;
+constexpr int16_t kBarPhotoRadius = 18;
+constexpr int16_t kBubblesTop = 56;
+constexpr int16_t kBubbleHeight = 38;
+constexpr int16_t kBubbleGap = 8;
+constexpr int16_t kBubbleMargin = 8;
+constexpr int16_t kBubbleMinWidth = 120;
+constexpr int16_t kBubbleMaxWidth = 230;
+constexpr uint32_t kBubbleFullWidthMs = 60000;  // a minute or longer gets the widest bubble
 
 // Review: the bottom strip is split into three, one per button.
 constexpr int16_t kReviewActionsTop = 170;

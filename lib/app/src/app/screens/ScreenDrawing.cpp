@@ -184,7 +184,7 @@ void Screens::drawPhoto(const Contact& contact, int16_t cx, int16_t cy, int16_t 
     const size_t colours = sizeof(kContactColours) / sizeof(kContactColours[0]);
     const Colour colour = kContactColours[(contact.number + colours - 1) % colours];
     d.fillCircle(cx, cy, radius, dimmed ? dim(colour) : colour);
-    const uint8_t size = static_cast<uint8_t>(radius >= 50 ? 6 : 3);
+    const uint8_t size = static_cast<uint8_t>(radius >= 50 ? 6 : radius >= 26 ? 3 : 2);
     const std::string letter = firstLetter(contact.name);
     d.drawText(static_cast<int16_t>(cx - d.textWidth(letter, size) / 2), static_cast<int16_t>(cy - d.textHeight(size) / 2),
                letter, dimmed ? kGrey : kWhite, size);
@@ -256,7 +256,8 @@ void Screens::drawHome() {
     d.fillCircle(kButtonX[1], kButtonHintY, 5, kWhite);
 }
 
-// One contact's own screen: play, record, history and back.
+// One contact's own screen, laid out like a chat: a bar along the top, then
+// their last few voice notes as bubbles.
 void Screens::drawContact() {
     Display& d = hw_.display;
     const ContactView* view = current();
@@ -266,36 +267,96 @@ void Screens::drawContact() {
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
-    // Back to the list: an arrow, top left.
-    playTriangle(d, 22, 28, 12, false, kGrey);
-    d.fillRect(26, 24, 20, 8, kGrey);
-
-    // History: a little list, top right.
+    // The bar: back, small photo and name, history.
+    d.fillRect(0, 0, kWidth, kTopIconsBottom, kPanel);
+    chevron(d, 20, kBarPhotoY, 10, false, kWhite);
+    drawPhoto(view->contact, kBarPhotoX, kBarPhotoY, kBarPhotoRadius, view->asleep);
+    const int16_t nameX = kBarPhotoX + kBarPhotoRadius + 10;
+    d.drawText(nameX, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), view->contact.name, kWhite, 2);
+    if (view->asleep) {
+        const int16_t zx = static_cast<int16_t>(nameX + d.textWidth(view->contact.name, 2) + 8);
+        d.drawText(zx, static_cast<int16_t>(kBarPhotoY - 2), "z", kWhite, 1);
+        d.drawText(static_cast<int16_t>(zx + 7), static_cast<int16_t>(kBarPhotoY - 10), "z", kWhite, 2);
+        d.drawText(static_cast<int16_t>(zx + 19), static_cast<int16_t>(kBarPhotoY - 20), "Z", kWhite, 3);
+    }
     for (int i = 0; i < 3; ++i) {
-        d.fillRect(274, static_cast<int16_t>(14 + i * 10), 6, 6, kGrey);
-        d.fillRect(284, static_cast<int16_t>(14 + i * 10), 22, 6, kGrey);
+        d.fillRect(274, static_cast<int16_t>(12 + i * 10), 6, 6, kWhite);
+        d.fillRect(284, static_cast<int16_t>(12 + i * 10), 22, 6, kWhite);
     }
 
-    drawContactPhoto(*view);
-
-    // Play button, bottom right of the photo. Pulses when there's something unread.
-    if (view->hasMessages) {
-        const bool playingHere = playing_ == Playing::Message && playingContact_ == view->contact.number;
-        int16_t radius = kPlayButtonRadius;
-        if (view->unread > 0 && !playingHere) radius = static_cast<int16_t>(kPlayButtonRadius + (now / 300) % 2 * 3);
-        d.fillCircle(kPlayButtonX, kPlayButtonY, radius, playingHere ? kBlue : kWhite);
-        if (playingHere) {
-            stopSquare(d, kPlayButtonX, kPlayButtonY, 7, kWhite);
-        } else {
-            playTriangle(d, static_cast<int16_t>(kPlayButtonX + 2), kPlayButtonY, 9, true, kBlue);
-        }
+    // The last few voice notes, oldest at the top, newest just above the buttons.
+    bubbles_.clear();
+    const auto messages = storage_.messages.messages(view->contact.number);  // oldest first
+    const size_t shown = messages.size() < kBubblesShown ? messages.size() : kBubblesShown;
+    // Fewer than fit: they sit at the bottom, by the record button, like a chat.
+    int16_t top = static_cast<int16_t>(kBubblesTop + (kBubblesShown - shown) * (kBubbleHeight + kBubbleGap));
+    for (size_t i = messages.size() - shown; i < messages.size(); ++i) {
+        drawBubble(messages[i], top);
+        top = static_cast<int16_t>(top + kBubbleHeight + kBubbleGap);
     }
 
-    centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
-
-    // What the buttons do: record, play. (Left is free for now.)
+    // What the buttons do: record, and play (pulsing when there's something unread).
     recordIcon(d, kButtonX[1], kButtonHintY, 16);
-    if (view->hasMessages) playTriangle(d, kButtonX[2], kButtonHintY, 12, true, kWhite);
+    if (view->hasMessages) {
+        const bool pulse = view->unread > 0 && playing_ == Playing::Nothing && (now / 300) % 2 == 1;
+        playTriangle(d, kButtonX[2], kButtonHintY, pulse ? 15 : 12, true, view->unread > 0 ? kWhite : kGrey);
+    }
+}
+
+// One voice note as a bubble: received ones on the left in grey, the child's on
+// the right in blue. A play symbol, a waveform as long as the message, and the
+// length in small print for grown-ups. Red dot: not heard yet. Yellow dot: not
+// sent yet.
+void Screens::drawBubble(const StoredMessage& m, int16_t top) {
+    Display& d = hw_.display;
+    const bool received = m.direction == StoredMessage::Direction::Received;
+    const bool playingThis = playing_ == Playing::Message && playingMessage_ == m.id;
+
+    const uint32_t ms = m.durationMs < kBubbleFullWidthMs ? m.durationMs : kBubbleFullWidthMs;
+    const int16_t w = static_cast<int16_t>(kBubbleMinWidth + (kBubbleMaxWidth - kBubbleMinWidth) * ms / kBubbleFullWidthMs);
+    const int16_t x = received ? kBubbleMargin : static_cast<int16_t>(kWidth - kBubbleMargin - w);
+    const int16_t h = kBubbleHeight;
+    const int16_t r = h / 2;
+    const int16_t cy = static_cast<int16_t>(top + r);
+    const Colour fill = received ? (playingThis ? Colour{105, 118, 160} : Colour{72, 82, 118})
+                                 : (playingThis ? Colour{90, 160, 255} : kBlue);
+
+    // A pill: a rectangle with round ends.
+    d.fillRect(static_cast<int16_t>(x + r), top, static_cast<int16_t>(w - 2 * r), h, fill);
+    d.fillCircle(static_cast<int16_t>(x + r), cy, r, fill);
+    d.fillCircle(static_cast<int16_t>(x + w - r), cy, r, fill);
+
+    // Play (or stop) in a white circle at the start.
+    const int16_t px = static_cast<int16_t>(x + r);
+    d.fillCircle(px, cy, 14, kWhite);
+    if (playingThis) {
+        stopSquare(d, px, cy, 5, fill);
+    } else {
+        playTriangle(d, static_cast<int16_t>(px + 2), cy, 7, true, fill);
+    }
+
+    // The length, small, at the end.
+    const std::string length = minutesSeconds(m.durationMs);
+    const int16_t lengthX = static_cast<int16_t>(x + w - r - d.textWidth(length, 1) + 4);
+    d.drawText(lengthX, static_cast<int16_t>(cy - d.textHeight(1) / 2), length, kWhite, 1);
+
+    // A waveform between the two: bars of different heights, the same every
+    // time for the same message.
+    const Colour bars = received ? Colour{160, 170, 200} : Colour{190, 215, 255};
+    uint32_t seed = m.id * 2654435761u + (received ? 7u : 13u);
+    for (int16_t bx = static_cast<int16_t>(px + 22); bx + 3 < lengthX - 6; bx = static_cast<int16_t>(bx + 6)) {
+        seed = seed * 1103515245u + 12345u;
+        const int16_t bh = static_cast<int16_t>(4 + (seed >> 16) % 15);
+        d.fillRect(bx, static_cast<int16_t>(cy - bh / 2), 3, bh, bars);
+    }
+
+    if (m.status == StoredMessage::Status::Unread) {
+        d.fillCircle(static_cast<int16_t>(x + w - 6), static_cast<int16_t>(top + 5), 6, kRed);
+    } else if (m.status == StoredMessage::Status::Waiting) {
+        d.fillCircle(static_cast<int16_t>(x + 6), static_cast<int16_t>(top + 5), 6, kYellow);
+    }
+
+    bubbles_.push_back(BubbleArea{x, top, w, h, m.id});
 }
 
 void Screens::drawRecording() {

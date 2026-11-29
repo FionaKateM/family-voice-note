@@ -28,10 +28,13 @@ namespace fvb {
 //              either side. Left/Right, swipe, or tap a side contact or an
 //              arrow: move. Middle, or tap the middle contact or the ring:
 //              open their screen. Nothing plays or records from here.
-//   Contact    One person. The back arrow (top left), or swipe right: back to
-//              the list. The left button is free for now. Middle: record.
-//              Right, or tap the photo or play button: play (the oldest unread message, otherwise the newest).
-//              Press again to stop. Tap the list icon (top right): history.
+//   Contact    One person, laid out like a chat: their last few voice notes as
+//              bubbles, theirs on the left and the child's on the right. Tap a
+//              bubble to play it (tap again to stop). The back arrow (top left),
+//              or swipe right: back to the list. The left button is free for
+//              now. Middle: record. Right: play (the oldest unread message,
+//              otherwise the newest); press again to stop. Tap the list icon
+//              (top right): history.
 //              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
 //   Review     Left: listen. Middle: send. Right: delete. Tap the icon at the
@@ -75,6 +78,8 @@ public:
     // back to the contacts list, so the box shows everyone when it's left alone.
     static constexpr uint32_t kContactTimeoutMs = 2 * 60 * 1000;
     static constexpr size_t kHistoryRowsShown = 5;
+    // Voice notes shown as bubbles on a contact's screen.
+    static constexpr size_t kBubblesShown = 3;
 
     Screens(Hardware& hardware, Storage& storage) : hw_(hardware), storage_(storage) {}
 
@@ -148,6 +153,7 @@ private:
     void drawSideContact(int step, int16_t x);
     void drawContact();
     void drawContactPhoto(const ContactView& view);
+    void drawBubble(const StoredMessage& message, int16_t top);
     void drawRecording();
     void drawReview();
     void drawConfirm();
@@ -173,6 +179,13 @@ private:
     uint32_t currentNumber_ = 0;  // contact number, so a new contact doesn't move the child along
 
     Playing playing_ = Playing::Nothing;
+    // Where each bubble on a contact's screen was drawn, so a tap can find it.
+    struct BubbleArea {
+        int16_t x, y, w, h;
+        uint32_t message;
+    };
+    std::vector<BubbleArea> bubbles_;
+
     uint32_t playingContact_ = 0;
     uint32_t playingMessage_ = 0;
 

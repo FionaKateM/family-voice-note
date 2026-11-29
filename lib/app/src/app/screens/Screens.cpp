@@ -254,9 +254,21 @@ void Screens::handleContact(const InputEvent& event) {
                 goHome();
             } else if (event.x >= kHistoryIconLeft && event.y < kTopIconsBottom) {
                 openHistory();
-            } else if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius) ||
-                       insideCircle(event.x, event.y, kPlayButtonX, kPlayButtonY, kPlayButtonRadius + 8)) {
-                playForContact();
+            } else {
+                // A bubble: play that voice note, or stop it if it's the one playing.
+                for (const BubbleArea& b : bubbles_) {
+                    if (event.x < b.x || event.x >= b.x + b.w || event.y < b.y || event.y >= b.y + b.h) continue;
+                    if (playing_ == Playing::Message && playingMessage_ == b.message) {
+                        stopPlaying();
+                    } else {
+                        StoredMessage message;
+                        if (storage_.messages.find(currentNumber_, b.message, message)) {
+                            stopPlaying();
+                            playMessage(currentNumber_, message);
+                        }
+                    }
+                    break;
+                }
             }
             break;
     }
