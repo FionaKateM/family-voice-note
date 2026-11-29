@@ -50,6 +50,20 @@ public:
         return false;
     }
 
+    // Draws a single letter (a contact's initial, when they have no photo) in a
+    // smooth font, its ink centred on (centreX, centreY), sized for a circle of
+    // `radius`. False if this display has no smooth font; the screens then use
+    // drawText instead.
+    virtual bool drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
+                             Colour colour) {
+        (void)letter;
+        (void)centreX;
+        (void)centreY;
+        (void)radius;
+        (void)colour;
+        return false;
+    }
+
     // Sends everything drawn since the last present() to the screen.
     virtual void present() = 0;
 };

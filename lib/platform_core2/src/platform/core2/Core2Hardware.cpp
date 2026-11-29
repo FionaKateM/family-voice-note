@@ -271,6 +271,71 @@ bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t c
     return true;
 }
 
+bool Core2Display::drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
+                               Colour colour) {
+    // DejaVu Sans at its own size, never scaled, so the edges stay smooth.
+    // The fonts only have plain letters and numbers; anything else falls back.
+    if (letter.size() != 1 || static_cast<unsigned char>(letter[0]) < 0x21 ||
+        static_cast<unsigned char>(letter[0]) > 0x7E) {
+        return false;
+    }
+    const lgfx::GFXfont* font = &fonts::DejaVu18;
+    int fontIndex = 18;
+    if (radius >= 60) {
+        font = &fonts::DejaVu72;
+        fontIndex = 72;
+    } else if (radius >= 30) {
+        font = &fonts::DejaVu40;
+        fontIndex = 40;
+    } else if (radius >= 24) {
+        font = &fonts::DejaVu24;
+        fontIndex = 24;
+    }
+
+    BusLock lock;
+    const std::string key = letter + "|" + std::to_string(fontIndex);
+    const InkCentre* found = nullptr;
+    for (const auto& c : inkCentres_) {
+        if (c.key == key) found = &c;
+    }
+    if (found == nullptr) {
+        // Draw it once off-screen and find where the ink is.
+        M5Canvas scratch(&M5.Display);
+        scratch.setColorDepth(1);
+        const int16_t size = static_cast<int16_t>(fontIndex * 3 / 2);
+        if (scratch.createSprite(size, size) == nullptr) return false;
+        scratch.fillSprite(0);
+        scratch.setFont(font);
+        scratch.setTextDatum(textdatum_t::top_left);
+        scratch.setTextColor(1);
+        scratch.drawString(letter.c_str(), 0, 0);
+        int16_t minX = size, minY = size, maxX = -1, maxY = -1;
+        for (int16_t y = 0; y < size; ++y) {
+            for (int16_t x = 0; x < size; ++x) {
+                if (scratch.readPixel(x, y) == 0) continue;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+        scratch.deleteSprite();
+        if (maxX < 0) return false;  // nothing drawn
+        inkCentres_.push_back(InkCentre{key, static_cast<int16_t>((minX + maxX + 1) / 2),
+                                        static_cast<int16_t>((minY + maxY + 1) / 2)});
+        found = &inkCentres_.back();
+    }
+
+    auto& gfx = target(canvas_);
+    gfx.setFont(font);
+    gfx.setTextDatum(textdatum_t::top_left);
+    gfx.setTextSize(1);
+    gfx.setTextColor(toColour565(colour));
+    gfx.drawString(letter.c_str(), centreX - found->dx, centreY - found->dy);
+    gfx.setFont(&fonts::Font0);  // back to the built-in font for everything else
+    return true;
+}
+
 // ---- Input ----
 
 void Core2Input::push(const InputEvent& event) {

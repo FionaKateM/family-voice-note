@@ -77,6 +77,8 @@ public:
     int16_t textHeight(uint8_t size = 2) const override;
     void present() override;
     bool drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) override;
+    bool drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
+                     Colour colour) override;
 
 private:
     // A photo already decoded and cropped to a circle, so redrawing the home
@@ -91,6 +93,15 @@ private:
     static constexpr int kPhotoCacheSize = 24;
     CachedPhoto photos_[kPhotoCacheSize];
     uint32_t photoUses_ = 0;
+
+    // Where each letter's ink sits, measured once per letter and size, so it
+    // can be centred exactly: key "<letter>|<font>", value its centre's offset
+    // from the point it's drawn at.
+    struct InkCentre {
+        std::string key;
+        int16_t dx = 0, dy = 0;
+    };
+    std::vector<InkCentre> inkCentres_;
 
     void* canvas_ = nullptr;  // an M5Canvas, kept out of this header
     uint8_t brightness_ = 70;

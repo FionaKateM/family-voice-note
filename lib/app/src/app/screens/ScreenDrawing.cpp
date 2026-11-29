@@ -221,7 +221,12 @@ void Screens::drawPhoto(const Contact& contact, int16_t cx, int16_t cy, int16_t 
     d.fillCircle(cx, cy, radius, dimmed ? dim(colour) : colour);
     const uint8_t size = static_cast<uint8_t>(radius >= 50 ? 6 : radius >= 26 ? 3 : 2);
     const std::string letter = firstLetter(contact.name);
-    d.drawText(static_cast<int16_t>(cx - d.textWidth(letter, size) / 2), static_cast<int16_t>(cy - d.textHeight(size) / 2),
+    if (d.drawInitial(letter, cx, cy, radius, dimmed ? kGrey : kWhite)) return;
+    // No smooth font (the laptop build, or a letter the font doesn't have):
+    // the pixel font. Its cell has a blank row under the letter, so centring
+    // the cell leaves the letter half a dot high. Move it down.
+    d.drawText(static_cast<int16_t>(cx - d.textWidth(letter, size) / 2),
+               static_cast<int16_t>(cy - d.textHeight(size) / 2 + size / 2),
                letter, dimmed ? kGrey : kWhite, size);
 }
 
