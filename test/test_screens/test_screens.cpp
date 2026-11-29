@@ -1423,7 +1423,7 @@ namespace {
 size_t glowRings(const Box& box, int16_t x, int16_t radius) {
     size_t n = 0;
     for (const auto& c : box.hw.display.shownCircles) {
-        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.r > 60 && c.colour.g > 60) ++n;
+        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.b > 80) ++n;
     }
     return n;
 }

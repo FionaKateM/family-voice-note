@@ -44,8 +44,8 @@ const Colour kContactColours[] = {
 };
 
 // The glow behind the photo of a contact with unread messages (ticket 2.10).
-// Soft white (red and gold were tried on the device first). Tune on the device.
-const Colour kGlow{235, 240, 255};
+// Soft blue (red, gold and white were tried on the device first). Tune on the device.
+const Colour kGlow{90, 170, 255};
 
 // `a` mixed with `b`: 0 is all `a`, 255 all `b`.
 Colour mix(Colour a, Colour b, int amount) {
