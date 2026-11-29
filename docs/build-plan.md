@@ -54,7 +54,7 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **2.7 Updates for real.** Installing and rolling back on the device. Test it by publishing a deliberately broken version and checking the device recovers by itself.
 
-**2.8 Power.** Battery level, charging detection and low battery alerts.
+**2.8 Power.** Battery level, charging detection and low battery alerts. Also the unplugged warning (on battery for 30 minutes) and the switching-off message at 3%, then a clean shutdown (section 4 of the requirements).
 
 ## Stage 3: Three devices
 
