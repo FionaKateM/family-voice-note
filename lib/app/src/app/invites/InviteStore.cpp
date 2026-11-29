@@ -19,7 +19,7 @@ bool decode(const std::string& line, Invite& i) {
     const auto f = text::splitFields(line);
     if (f.size() != 6 || f[0].empty()) return false;
     int64_t role = 0;
-    if (!text::parseInt(f[1], role) || role < 1 || role > 3) return false;
+    if (!text::parseInt(f[1], role) || !isInviteRole(role)) return false;
     if (!text::parseInt(f[2], i.createdAt) || !text::parseInt(f[3], i.createdBy) || !text::parseInt(f[4], i.userId) ||
         !text::parseInt(f[5], i.timedOutAt)) {
         return false;
@@ -30,10 +30,13 @@ bool decode(const std::string& line, Invite& i) {
 }
 }  // namespace
 
+bool isInviteRole(int64_t value) {
+    return value == static_cast<int64_t>(InviteRole::Contact) || value == static_cast<int64_t>(InviteRole::Admin);
+}
+
 const char* toString(InviteRole role) {
     switch (role) {
         case InviteRole::Contact: return "contact";
-        case InviteRole::Monitor: return "monitor";
         case InviteRole::Admin: return "admin";
     }
     return "?";

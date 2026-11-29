@@ -29,6 +29,22 @@ void test_begin_turns_leds_off() {
     TEST_ASSERT_TRUE(hw.leds.allShown(Colour{0, 0, 0}));
 }
 
+void test_begin_forgets_monitors_from_older_versions() {
+    FakeHardware hw;
+    hw.settings.setString("admins", "111\tParent\n");
+    hw.settings.setString("monitors", "111\tParent\n333\tGuardian\n");
+    hw.settings.setInt("monitor_mode", 3);
+    App app(hw.hardware);
+    app.begin();
+
+    TEST_ASSERT_FALSE(hw.settings.has("monitors"));
+    TEST_ASSERT_FALSE(hw.settings.has("monitor_mode"));
+    // The admin stays, with copies off.
+    TEST_ASSERT_TRUE(app.storage().people.isAdmin(111));
+    TEST_ASSERT_TRUE(app.storage().people.copyMode(111) == CopyMode::Off);
+    TEST_ASSERT_FALSE(app.storage().people.isAdmin(333));
+}
+
 void test_begin_warns_when_sd_card_missing() {
     FakeHardware hw;
     hw.files.mounted = false;
@@ -56,6 +72,7 @@ int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_begin_shows_name_and_version);
     RUN_TEST(test_begin_turns_leds_off);
+    RUN_TEST(test_begin_forgets_monitors_from_older_versions);
     RUN_TEST(test_begin_warns_when_sd_card_missing);
     RUN_TEST(test_tick_reads_input_and_drains_events);
     return UNITY_END();

@@ -51,7 +51,7 @@ bool decodeOld(const std::vector<std::string>& f, PendingApproval& p) {
     if (f.size() < kOldFixedFields || (f.size() - kOldFixedFields) % 2 != 0) return false;
     uint64_t id = 0;
     int64_t role = 0, sleepStart = 0, sleepEnd = 0;
-    if (!text::parseUint(f[0], id) || id == 0 || !text::parseInt(f[1], role) || role < 1 || role > 3 ||
+    if (!text::parseUint(f[0], id) || id == 0 || !text::parseInt(f[1], role) || !isInviteRole(role) ||
         !text::parseInt(f[2], p.userId) || p.userId == 0 || !text::parseInt(f[4], p.createdAt) ||
         !text::parseInt(f[7], sleepStart) || !text::parseInt(f[8], sleepEnd) || !validSleep(sleepStart) ||
         !validSleep(sleepEnd)) {
@@ -83,7 +83,7 @@ bool decode(const std::string& line, PendingApproval& p) {
     if (f.size() < kFixedFields || (f.size() - kFixedFields) % 3 != 0) return false;
     uint64_t id = 0, number = 0;
     int64_t role = 0, kind = 0, sleepStart = 0, sleepEnd = 0;
-    if (!text::parseUint(f[1], id) || id == 0 || !text::parseInt(f[2], role) || role < 1 || role > 3 ||
+    if (!text::parseUint(f[1], id) || id == 0 || !text::parseInt(f[2], role) || !isInviteRole(role) ||
         !text::parseInt(f[3], kind) || kind < 0 || kind > 2 || !text::parseInt(f[4], p.userId) || p.userId == 0 ||
         !text::parseInt(f[6], p.createdAt) || !text::parseInt(f[7], p.remindedAt) ||
         !text::parseUint(f[8], number) || !text::parseInt(f[11], sleepStart) || !text::parseInt(f[12], sleepEnd) ||

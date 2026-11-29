@@ -25,7 +25,7 @@ The cost: the device needs its own `Network` implementation (HTTPS over Wi-Fi wi
 | Update a button menu in place | `editMessageText` | `editMessageText` |
 | Button presses | `callback_query` updates, `answerCallbackQuery` | `getUpdates`, `answerCallbackQuery` |
 | Send a recording as a voice bubble | `sendVoice` (upload, with `duration`) | `sendVoiceFile` |
-| Monitor copies without uploading again | `sendVoice` with a `file_id` | `sendVoiceById` |
+| Copies for admins without uploading again | `sendVoice` with a `file_id` | `sendVoiceById` |
 | Photos for admins to approve (ticket 2.9) | `sendPhoto` (upload, with caption and buttons), then with a `file_id` | `sendPhotoFile`, `sendPhotoById` |
 | Update the caption and buttons under a photo | `editMessageCaption` | `editMessageCaption` |
 | 👀 when the child has listened | `setMessageReaction` | `setReaction` |
@@ -84,7 +84,7 @@ To make it again, run `scripts/make-test-tone.sh`. If you change the length, als
 
 ## Trying it on the laptop
 
-The box itself answers on Telegram: run the desktop build without `--try-telegram` once a token is saved. Since ticket 1.7 it stores contacts' voice notes, sends the child's recordings, adds the 👀 when a message has been listened to, and sends monitor copies. It uses two connections to Telegram: one for the bot's long poll, and one for sending, so a recording goes straight away instead of waiting up to 25 seconds for the poll to finish.
+The box itself answers on Telegram: run the desktop build without `--try-telegram` once a token is saved. Since ticket 1.7 it stores contacts' voice notes, sends the child's recordings, adds the 👀 when a message has been listened to, and sends copies to admins who have asked for them. It uses two connections to Telegram: one for the bot's long poll, and one for sending, so a recording goes straight away instead of waiting up to 25 seconds for the poll to finish.
 
 The try-out mode below is still a quick way to do the checks above on their own.
 

@@ -24,7 +24,7 @@ struct StoredMessage {
     uint32_t durationMs = 0;
     std::string fileName;  // inside the contact's folder, e.g. "0007.ogg"
 
-    // From Telegram. Used for the 👀 reaction and for monitor copies.
+    // From Telegram. Used for the 👀 reaction and for copies for admins.
     int64_t telegramMessageId = 0;
     std::string telegramFileId;
 };

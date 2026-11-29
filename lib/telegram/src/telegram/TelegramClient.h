@@ -116,7 +116,7 @@ public:
     // used to send copies without uploading again.
     bool sendVoiceFile(ChatId chatId, const std::string& sdPath, int durationSeconds,
                        const std::string& caption = "", Message* sent = nullptr);
-    // Sends a voice note Telegram already has (used for monitor copies).
+    // Sends a voice note Telegram already has (used for copies for admins).
     bool sendVoiceById(ChatId chatId, const std::string& fileId, const std::string& caption = "",
                        Message* sent = nullptr);
 

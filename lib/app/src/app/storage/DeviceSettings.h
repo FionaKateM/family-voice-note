@@ -9,7 +9,6 @@
 
 namespace fvb {
 
-enum class MonitorMode : uint8_t { Off = 0, SentOnly = 1, ReceivedOnly = 2, All = 3 };
 
 struct WifiNetwork {
     std::string ssid;
@@ -68,15 +67,16 @@ public:
     uint32_t keepDays() const;
     bool setKeepDays(uint32_t days);
 
-    MonitorMode monitorMode() const;
-    bool setMonitorMode(MonitorMode mode);
-
     // Known Wi-Fi networks, most recently added first.
     std::vector<WifiNetwork> wifiNetworks() const;
     // Adds a network, or updates its password if it's already known, and moves it
     // to the front. The oldest is forgotten if there are already kMaxWifiNetworks.
     bool addWifiNetwork(const WifiNetwork& network);
     bool removeWifiNetwork(const std::string& ssid);
+
+    // Forgets the box-wide monitoring mode saved by versions before admins
+    // chose their own copies. Safe to call every start.
+    void forgetOldMonitorMode();
 
 private:
     bool setBoundedInt(const char* key, int64_t value, int64_t min, int64_t max);

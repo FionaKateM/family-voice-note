@@ -14,7 +14,7 @@ namespace fvb {
 //   /contacts/<n>/photo.jpg       the contact's photo
 //   /outbox/<n>.txt               one file per message waiting to send
 //   /jobs/<n>.txt                 other Telegram work waiting: downloads, 👀
-//                                 reactions, monitor copies, notices
+//                                 reactions, copies for admins, notices
 //   /bin/<date>-<time>-c<n>-<name>.mp3   deleted and abandoned recordings
 //   /work/                        files being recorded or downloaded
 //   /pending/<id>.jpg             a photo waiting for an admin to approve it:

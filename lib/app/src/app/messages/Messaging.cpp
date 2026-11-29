@@ -24,7 +24,7 @@ const char* jobName(Job::Kind kind) {
     switch (kind) {
         case Job::Kind::Download: return "download";
         case Job::Kind::Reaction: return "reaction";
-        case Job::Kind::Copy: return "monitor copy";
+        case Job::Kind::Copy: return "copy for an admin";
         case Job::Kind::Notice: return "notice";
     }
     return "job";
@@ -50,7 +50,7 @@ void Messaging::onMessage(Context& ctx, const Message& message) {
     const bool isContact = storage_.people.findContactByTelegramId(ctx.sender().userId, contact);
 
     if (!isContact) {
-        // Admins and monitors who aren't contacts can't send the child anything.
+        // Admins who aren't contacts can't send the child anything.
         if (message.kind == MessageKind::Voice) {
             ctx.reply("Only " + childName() + "'s contacts can send voice notes to the box.");
         } else {
@@ -159,7 +159,8 @@ uint32_t Messaging::prepare(Task& task) {
                 task.chatId = contact.telegramId;
                 break;
             case Job::Kind::Copy:
-                stillWanted = storage_.people.isMonitor(job.chatId);
+                // Not if they've stopped being an admin, or turned their copies off.
+                stillWanted = storage_.people.copyMode(job.chatId) != CopyMode::Off;
                 task.chatId = job.chatId;
                 break;
             case Job::Kind::Notice:
@@ -167,7 +168,7 @@ uint32_t Messaging::prepare(Task& task) {
                 break;
         }
         if (!stillWanted) {
-            log_.info(std::string("Dropped a ") + jobName(job.kind) + " for someone who has been removed");
+            log_.info(std::string("Dropped a ") + jobName(job.kind) + " that's no longer wanted");
             storage_.jobs.remove(job.sequence);
             continue;
         }
@@ -284,7 +285,7 @@ void Messaging::finishJob(Task& task) {
     log_.warning(std::string("Couldn't send a ") + jobName(job.kind) + ", try " + std::to_string(attempts) + " (" +
                  telegram::toString(e.kind) + ": " + e.description + ")");
     if (isRefusal(e) || attempts >= kMaxJobAttempts) {
-        // A reaction to a deleted message, a monitor who blocked the bot and so on.
+        // A reaction to a deleted message, an admin who blocked the bot and so on.
         log_.info(std::string("Gave up on a ") + jobName(job.kind));
         storage_.jobs.remove(job.sequence);
         return;
@@ -347,27 +348,25 @@ void Messaging::finishDownload(Task& task) {
 }
 
 // ---------------------------------------------------------------------------
-// Monitor copies and notices
+// Copies for admins, and notices
 
 void Messaging::queueCopies(StoredMessage::Direction direction, const Contact& contact, const std::string& fileId,
                             int64_t time) {
-    const MonitorMode mode = storage_.settings.monitorMode();
+    if (fileId.empty()) return;
     const bool sent = direction == StoredMessage::Direction::Sent;
-    const bool wanted = mode == MonitorMode::All || (sent && mode == MonitorMode::SentOnly) ||
-                        (!sent && mode == MonitorMode::ReceivedOnly);
-    if (!wanted || fileId.empty()) return;
-
     const std::string caption =
         sent ? copyCaption(childName(), contact.name, time) : copyCaption(contact.name, childName(), time);
-    for (const auto& monitor : storage_.people.monitors()) {
-        // The contact already has their own voice note.
-        if (monitor.telegramId == contact.telegramId) continue;
+    for (const auto& admin : storage_.people.admins()) {
+        // Each admin chooses their own.
+        if (!copyWanted(admin.copies, sent)) continue;
+        // An admin who is the contact already has their own voice note.
+        if (admin.telegramId == contact.telegramId) continue;
         Job job;
         job.kind = Job::Kind::Copy;
-        job.chatId = monitor.telegramId;
+        job.chatId = admin.telegramId;
         job.fileId = fileId;
         job.text = caption;
-        if (storage_.jobs.add(job) == 0) log_.warning("Couldn't queue a monitor copy");
+        if (storage_.jobs.add(job) == 0) log_.warning("Couldn't queue a copy for an admin");
     }
 }
 

@@ -15,7 +15,7 @@ namespace fvb {
 struct PendingApproval {
     // What's being asked. Saved as a number, so never change these.
     enum class Kind : uint8_t {
-        Join = 0,   // a new contact, monitor or admin (role says which)
+        Join = 0,   // a new contact or admin (role says which)
         Name = 1,   // an existing contact's new name (in details.name)
         Photo = 2,  // an existing contact's new photo (on the card at paths::pendingPhoto(id))
     };

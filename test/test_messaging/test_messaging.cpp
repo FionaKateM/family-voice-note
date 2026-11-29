@@ -1,5 +1,5 @@
-// Voice notes in and out, the outbox with retries, the 👀 reaction and monitor
-// copies (ticket 1.7), against a pretend Telegram.
+// Voice notes in and out, the outbox with retries, the 👀 reaction and copies
+// for admins (ticket 1.7), against a pretend Telegram.
 
 #include <ArduinoJson.h>
 #include <unity.h>
@@ -26,7 +26,6 @@ static const long long kAdmin = 1001;
 static const long long kOtherAdmin = 1002;
 static const long long kGranny = 5005;
 static const long long kGrandad = 6006;
-static const long long kMonitor = 7007;
 static const int64_t kNow = 1790000000;  // 2026-09-21 14:13:20 UTC, 15:13 in London
 
 // Answers each Bot API method the way Telegram would. Put a reply in `forced`
@@ -598,9 +597,9 @@ void test_sent_messages_are_not_marked_heard() {
 }
 
 // ---------------------------------------------------------------------------
-// Monitor copies
+// Copies for admins: each admin chooses their own
 
-static void addMonitor(long long id) { storage->people.addMonitor(Person{id, "Watcher"}); }
+static void copies(long long admin, CopyMode mode) { TEST_ASSERT_TRUE(storage->people.setCopyMode(admin, mode)); }
 
 static std::vector<HttpRequest> copiesTo(long long chat) {
     std::vector<HttpRequest> out;
@@ -612,79 +611,98 @@ static std::vector<HttpRequest> copiesTo(long long chat) {
     return out;
 }
 
-void test_monitor_gets_copies_of_both_directions_when_all() {
-    addMonitor(kMonitor);
-    storage->settings.setMonitorMode(MonitorMode::All);
+// Granny sends a voice note and the child sends one back.
+static void bothWays(const std::string& fileId) {
     net->requests.clear();
-    sendContent(kGranny, voiceContent("granny-voice", 3));
+    sendContent(kGranny, voiceContent(fileId, 3));
     work();
     queueRecording(granny);
     work();
+}
 
-    const auto copies = copiesTo(kMonitor);
-    TEST_ASSERT_EQUAL(2, copies.size());
-    TEST_ASSERT_EQUAL_STRING("granny-voice", body(copies[0])["voice"]);
-    TEST_ASSERT_EQUAL_STRING("Granny to Child, 15:13", body(copies[0])["caption"]);
+void test_admins_get_no_copies_to_start_with() {
+    bothWays("v");
+    TEST_ASSERT_EQUAL(0, copiesTo(kAdmin).size());
+    TEST_ASSERT_EQUAL(0, copiesTo(kOtherAdmin).size());
+    TEST_ASSERT_EQUAL(0, jobsOfKind(Job::Kind::Copy));
+}
+
+void test_admin_gets_copies_of_both_directions_when_all() {
+    copies(kAdmin, CopyMode::All);
+    bothWays("granny-voice");
+
+    const auto got = copiesTo(kAdmin);
+    TEST_ASSERT_EQUAL(2, got.size());
+    TEST_ASSERT_EQUAL_STRING("granny-voice", body(got[0])["voice"]);
+    TEST_ASSERT_EQUAL_STRING("Granny to Child, 15:13", body(got[0])["caption"]);
     // The child's recording is copied using the file ID Telegram gave it, not uploaded again.
     const StoredMessage mine = storage->messages.messages(granny).back();
-    TEST_ASSERT_EQUAL_STRING(mine.telegramFileId.c_str(), body(copies[1])["voice"]);
-    TEST_ASSERT_EQUAL_STRING("Child to Granny, 15:13", body(copies[1])["caption"]);
-    TEST_ASSERT_EQUAL(1, sent("sendVoice").size() - copies.size());  // only one upload
+    TEST_ASSERT_EQUAL_STRING(mine.telegramFileId.c_str(), body(got[1])["voice"]);
+    TEST_ASSERT_EQUAL_STRING("Child to Granny, 15:13", body(got[1])["caption"]);
+    TEST_ASSERT_EQUAL(1, sent("sendVoice").size() - got.size());  // only one upload
+    // The other admin left theirs off.
+    TEST_ASSERT_EQUAL(0, copiesTo(kOtherAdmin).size());
 }
 
-void test_monitor_mode_decides_which_are_copied() {
-    addMonitor(kMonitor);
+void test_each_admin_gets_what_they_chose() {
+    copies(kAdmin, CopyMode::SentOnly);
+    copies(kOtherAdmin, CopyMode::ReceivedOnly);
+    bothWays("from-granny");
 
-    storage->settings.setMonitorMode(MonitorMode::Off);
-    sendContent(kGranny, voiceContent("a", 3));
-    work();
-    queueRecording(granny);
-    work();
-    TEST_ASSERT_EQUAL(0, copiesTo(kMonitor).size());
+    auto got = copiesTo(kAdmin);
+    TEST_ASSERT_EQUAL(1, got.size());
+    TEST_ASSERT_TRUE(contains(body(got[0])["caption"].as<std::string>(), "Child to Granny"));
+    got = copiesTo(kOtherAdmin);
+    TEST_ASSERT_EQUAL(1, got.size());
+    TEST_ASSERT_EQUAL_STRING("from-granny", body(got[0])["voice"]);
 
-    storage->settings.setMonitorMode(MonitorMode::SentOnly);
-    net->requests.clear();
-    sendContent(kGranny, voiceContent("b", 3));
-    work();
-    queueRecording(granny);
-    work();
-    auto copies = copiesTo(kMonitor);
-    TEST_ASSERT_EQUAL(1, copies.size());
-    TEST_ASSERT_TRUE(contains(body(copies[0])["caption"].as<std::string>(), "Child to Granny"));
-
-    storage->settings.setMonitorMode(MonitorMode::ReceivedOnly);
-    net->requests.clear();
-    sendContent(kGranny, voiceContent("c", 3));
-    work();
-    queueRecording(granny);
-    work();
-    copies = copiesTo(kMonitor);
-    TEST_ASSERT_EQUAL(1, copies.size());
-    TEST_ASSERT_EQUAL_STRING("c", body(copies[0])["voice"]);
+    // Changing it takes effect for the next voice note.
+    copies(kAdmin, CopyMode::Off);
+    bothWays("again");
+    TEST_ASSERT_EQUAL(0, copiesTo(kAdmin).size());
+    TEST_ASSERT_EQUAL(1, copiesTo(kOtherAdmin).size());
 }
 
-void test_monitor_who_is_the_contact_gets_no_copy_of_their_own() {
-    addMonitor(kGranny);
-    addMonitor(kMonitor);
-    storage->settings.setMonitorMode(MonitorMode::All);
-    net->requests.clear();
-    sendContent(kGranny, voiceContent("v", 3));
-    work();
+void test_admin_who_is_the_contact_gets_no_copy_of_their_own() {
+    storage->people.addAdmin(Person{kGranny, "Granny"});
+    copies(kGranny, CopyMode::All);
+    copies(kAdmin, CopyMode::All);
+    bothWays("v");
+    // Neither Granny's own voice note nor the child's reply to her.
     TEST_ASSERT_EQUAL(0, copiesTo(kGranny).size());
-    TEST_ASSERT_EQUAL(1, copiesTo(kMonitor).size());
+    TEST_ASSERT_EQUAL(2, copiesTo(kAdmin).size());
+
+    // But she does get copies of conversations with other contacts.
+    net->requests.clear();
+    sendContent(kGrandad, voiceContent("grandad-voice", 3));
+    work();
+    TEST_ASSERT_EQUAL(1, copiesTo(kGranny).size());
 }
 
-void test_copy_for_removed_monitor_is_dropped() {
-    addMonitor(kMonitor);
-    storage->settings.setMonitorMode(MonitorMode::All);
+void test_copy_for_removed_admin_is_dropped() {
+    copies(kOtherAdmin, CopyMode::All);
     net->forced["sendVoice"].push_back(networkDown());
     sendContent(kGranny, voiceContent("v", 3));
     work();
     TEST_ASSERT_EQUAL(1, jobsOfKind(Job::Kind::Copy));
-    storage->people.removeMonitor(kMonitor);
+    storage->people.removeAdmin(kOtherAdmin);
     later(Messaging::kFirstRetryMs);
     work();
     TEST_ASSERT_TRUE(storage->jobs.empty());
+}
+
+void test_copy_waiting_when_admin_turns_copies_off_is_dropped() {
+    copies(kOtherAdmin, CopyMode::All);
+    net->forced["sendVoice"].push_back(networkDown());
+    sendContent(kGranny, voiceContent("v", 3));
+    work();
+    TEST_ASSERT_EQUAL(1, jobsOfKind(Job::Kind::Copy));
+    copies(kOtherAdmin, CopyMode::Off);
+    net->requests.clear();  // forget the first try, which failed
+    later(Messaging::kFirstRetryMs);
+    work();
+    TEST_ASSERT_TRUE(storage->jobs.empty());
+    TEST_ASSERT_EQUAL(0, copiesTo(kOtherAdmin).size());
 }
 
 void test_copy_caption_leaves_out_time_when_unknown() {
@@ -704,7 +722,6 @@ void test_nothing_to_do_waits_a_second() {
 }
 
 void test_waits_until_next_retry_is_due() {
-    addMonitor(kMonitor);
     queueRecording(granny);
     net->forced["sendVoice"].push_back(networkDown());
     work();
@@ -746,10 +763,12 @@ int main() {
     RUN_TEST(test_reaction_only_sent_the_first_time);
     RUN_TEST(test_reaction_is_retried_then_given_up_if_refused);
     RUN_TEST(test_sent_messages_are_not_marked_heard);
-    RUN_TEST(test_monitor_gets_copies_of_both_directions_when_all);
-    RUN_TEST(test_monitor_mode_decides_which_are_copied);
-    RUN_TEST(test_monitor_who_is_the_contact_gets_no_copy_of_their_own);
-    RUN_TEST(test_copy_for_removed_monitor_is_dropped);
+    RUN_TEST(test_admins_get_no_copies_to_start_with);
+    RUN_TEST(test_admin_gets_copies_of_both_directions_when_all);
+    RUN_TEST(test_each_admin_gets_what_they_chose);
+    RUN_TEST(test_admin_who_is_the_contact_gets_no_copy_of_their_own);
+    RUN_TEST(test_copy_for_removed_admin_is_dropped);
+    RUN_TEST(test_copy_waiting_when_admin_turns_copies_off_is_dropped);
     RUN_TEST(test_copy_caption_leaves_out_time_when_unknown);
     RUN_TEST(test_nothing_to_do_waits_a_second);
     RUN_TEST(test_waits_until_next_retry_is_due);

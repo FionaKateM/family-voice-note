@@ -5,17 +5,17 @@
 ## 1. Who uses it
 
 - **Child:** aged 0 to 5. Can't read, so nothing on the device can depend on text. For the youngest, a parent does the pressing.
-- **Admin:** a parent who manages the device by messaging its Telegram bot. Each device has one or more admins. The maintainer (Fiona) is an admin on every device.
+- **Admin:** a parent who manages the device by messaging its Telegram bot. Each device has one or more admins. The maintainer (Fiona) is an admin on every device. Each admin can choose to get copies of the child's voice notes (the BCC feature, section 11).
 - **Contact:** an approved family member. Sends and receives voice notes using the normal Telegram app.
-- **Monitor:** a parent or guardian who gets copies of voice notes (the BCC feature).
-- One person can have several roles. A parent could be an admin, a contact and a monitor.
+- One person can have both roles. A parent could be an admin and a contact.
+- There's no separate monitor role. Only admins can get copies of voice notes, and each chooses their own setting (decided 29 Nov 2026).
 
 ## 2. How it fits together
 
 - Each device has its own Telegram bot. One bot, one device, one child.
 - There's no server. The device runs the bot: it keeps asking Telegram for new messages, and every reply, command response and auto-reply comes from the device.
 - If the device is offline, nothing happens until it reconnects. Telegram only holds undelivered updates for about 24 hours. Anything older is lost (see the offline alert in section 7).
-- Every device runs identical firmware. The only things that differ are in the setup file: Wi-Fi, bot token, child's name and first admin. Contacts, monitors, other admins and settings are all added through the bot and stored on the device.
+- Every device runs identical firmware. The only things that differ are in the setup file: Wi-Fi, bot token, child's name and first admin. Contacts, other admins and settings are all added through the bot and stored on the device.
 
 ## 3. Hardware
 
@@ -110,7 +110,7 @@
   - A voice note from a contact always goes to the child, even if the contact is partway through `/me`. Their `/me` carries on afterwards.
   - Downloads that fail are tried again later, and voice notes from one contact are stored in the order they were sent. If Telegram won't hand the file over at all, the contact is told "Sorry, your voice note didn't reach [Child]'s box. Please send it again."
   - Telegram won't let bots download anything over 20 MB (many hours of voice). The contact is asked to send a shorter one.
-  - Admins and monitors who aren't also contacts can't send the child voice notes. They're told "Only [Child]'s contacts can send voice notes to the box."
+  - Admins who aren't also contacts can't send the child voice notes. They're told "Only [Child]'s contacts can send voice notes to the box."
 - **Not a voice note:** if a contact sends text, a photo, a sticker, a video, a round video message, a music file or anything else, the bot replies "[Child] can only receive voice notes." At most once a minute per person, so an album of photos gets one reply, not ten. (Ticket 1.7.)
 - **Outgoing:** recordings are MP3 and sent with Telegram's `sendVoice`, including the duration, so they show as normal voice note bubbles.
 - **Outbox:** survives power cuts and reboots, sends in order, and retries with longer gaps each time if the network is down.
@@ -119,7 +119,7 @@
   - If Telegram says a contact can't be reached (usually because they've blocked or stopped the bot), all admins are told once, and the box keeps trying every hour in case the contact starts the bot again. (Ticket 1.7.)
 - **Folders:** everything is stored by contact, with a small index file per contact so the conversation loads without scanning the card. A recording appears in the conversation as soon as the child presses Send, marked as waiting until Telegram has it.
 - **Bin:** deleted recordings, and ones left on review, go to a hidden bin, named with the date, time and contact. Anything older than 30 days is permanently removed. Recordings binned before the clock was ever set are kept, because their real age is unknown.
-- **Limits:** up to 30 contacts, 10 admins and 10 monitors per device.
+- **Limits:** up to 30 contacts and 10 admins per device.
 - **Keeping messages:** messages older than a set number of days (default 60, 0 means keep forever) are removed from the device. They stay in Telegram on family members' phones. (Ticket 1.9.)
   - Messages the child hasn't heard yet, and recordings still waiting to send, are kept however old they are.
   - Like the bin, messages dated before the clock was ever set are kept. The bin and old messages are cleared once the clock is set after start-up, then once an hour.
@@ -148,9 +148,8 @@
 
 | Role | Can do |
 | --- | --- |
-| Admin | Everything in /settings, approve new people, run updates, get alerts |
+| Admin | Everything in /settings, approve new people, run updates, get alerts, choose their own copies of voice notes |
 | Contact | Send and receive voice notes, change their own name, timezone, sleep hours and photo |
-| Monitor | Receive copies of voice notes, nothing else |
 | Anyone else | Nothing. Ignored completely unless they use a valid invite link (or were a contact until an admin removed them, see below) |
 
 - Every admin action is checked against the admin list before it runs.
@@ -166,7 +165,7 @@
   - Someone whose setup was forgotten after 7 days is told, once, to ask for a new link. After that they're ignored like anyone else.
   - Someone who has finished setup and is waiting for approval is told so.
   - Someone who taps a link that has already been used by someone else, or has run out, is told to ask for a new one. Made-up links still get no reply.
-- One more exception: a contact an admin has removed. If they send the box anything (a voice note, text, a command or an old button), they get "This box isn't taking voice notes from you at the moment." It doesn't say they were removed or by whom. They get it at most once a day; the rest of the time they get no reply. If the clock hasn't been set yet, they get it once and then nothing until it is. The box remembers up to 30 removed contacts (the oldest is forgotten first). If they're invited again and approved as a contact, the box forgets they were removed. If they're turned down, they stay on the removed list. Someone removed as a contact but still an admin or monitor is still on the box, so they get the normal replies for that role instead.
+- One more exception: a contact an admin has removed. If they send the box anything (a voice note, text, a command or an old button), they get "This box isn't taking voice notes from you at the moment." It doesn't say they were removed or by whom. They get it at most once a day; the rest of the time they get no reply. If the clock hasn't been set yet, they get it once and then nothing until it is. The box remembers up to 30 removed contacts (the oldest is forgotten first). If they're invited again and approved as a contact, the box forgets they were removed. If they're turned down, they stay on the removed list. Someone removed as a contact but still an admin is still on the box, so they get the normal admin replies instead.
 - `/start` (without an invite code) says hello and lists what that person can do. `/help` lists the commands their roles allow. Someone with several roles sees everything they can do.
 - If a known person uses a command their roles don't allow, they get a short reply ("Only admins can use /settings."). An unknown command gets "I don't know /x. Send /help to see what I can do."
 - Multi-step conversations (setup, `/me`, menus) carry on after a restart or power cut. Each person has at most one at a time.
@@ -191,7 +190,7 @@
    - Your country and timezone. The box's own country and other contacts' countries are offered as buttons first, then "Another country" leads to an A to Z list. Typing the country's name also works. Countries with more than one timezone then ask for the nearest city.
    - Your sleep hours (default 9pm to 9am). [Keep these] or [Change], which shows hour buttons for bedtime and then waking time.
    - Your photo: use your Telegram profile picture or send a different one. Photos sent as files are turned down with a prompt to send them as a normal photo. Download the size closest to 320px wide. The photo is required, because the child can't read and tells people apart by their photos. There's no way to skip it.
-   - A notice: "[Child]'s parents may be able to hear all voice notes to and from you." [I understand]
+   - A notice: "[Child]'s parents can hear voice notes to and from you." [I understand]. It's the same whatever the admins have chosen for their copies (section 11), so it doesn't need changing when an admin changes theirs.
 5. All admins get "Granny has finished setting up. Approve? [Yes] [No]", sent as the photo they picked, with everything they entered underneath: what [child] calls them, their Telegram name and @username (so admins can check it's the right person), timezone and sleep hours.
    - The first admin to answer decides. Every admin's message then changes to say who approved or turned them down, so nobody answers twice.
    - The photo is downloaded to the box when setup finishes, so admins see the photo the box will show. It's kept apart from the approved contacts' photos until an admin answers. If the download fails, the approval message is sent as text instead, and if they're approved the approving admin is told the person can send a photo again with `/me`.
@@ -212,58 +211,60 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
 - `/me` shows a change that's waiting, for example "Name: Granny (Nana is waiting for approval)".
 - Changes to timezone or sleep hours still save straight away, with no approval.
 
-**Reminders and running out:** a new contact, and a name or photo change, waits up to 7 days for an answer.
+**Reminders and running out:** a new contact, a new admin, and a name or photo change, all wait up to 7 days for an answer.
 
 - After 6 days with no answer, every admin gets a reminder ("Reminder: nobody has answered this yet. If nobody does by tomorrow, it runs out.") with the same message, photos and Yes and No buttons. It's sent once.
 - After 7 days, every admin's messages about it (the reminder too) change to say nobody answered and it ran out, and their buttons stop working. Anything new is deleted from the box.
-- The person is told. A new contact: "[Child]'s parents didn't approve or turn down your request within a week, so it has run out. If you'd still like to send voice notes to [Child], ask the family for a new invite link." They're then a stranger again. An existing contact: "[Child]'s parents didn't approve your new name (or photo), so it hasn't changed. You can try again with /me."
+- The person is told. A new contact: "[Child]'s parents didn't approve or turn down your request within a week, so it has run out. If you'd still like to send voice notes to [Child], ask the family for a new invite link." They're then a stranger again. A new admin: the same, but "If you'd still like to help look after [Child]'s box, ask the family for a new invite link." An existing contact: "[Child]'s parents didn't approve your new name (or photo), so it hasn't changed. You can try again with /me."
 - Nothing runs out until the box's clock has been set. Something sent before then counts from when the clock is first known.
 - If the box was off when the reminder was due and comes back after 7 days, it just runs out, without a reminder.
-- Monitor and admin requests don't run out: they wait until an admin answers, as before.
 
 ### Admins as contacts
 
 - An admin can also be a contact, so the child can send them voice notes.
 - When an admin sends `/addcontact` (or taps "Add a contact" in the Contacts menu), the bot asks: "Add yourself, or invite someone else? [Me] [Someone else]". Me goes straight into the same setup questions a new contact gets, with no invite link. An admin who's already a contact isn't asked, and gets an invite link straight away.
-- No approval is needed, and they don't see the notice that parents may hear voice notes (they're a parent). Once they finish, they appear on the box straight away. The other admins are told ("Parent added themselves to [Child]'s box as Mum."), with their photo and no buttons.
+- No approval is needed, and they don't see the notice that parents can hear voice notes (they're a parent). Once they finish, they appear on the box straight away. The other admins are told ("Parent added themselves to [Child]'s box as Mum."), with their photo and no buttons.
 - They can use `/me` like any other contact. Their name and photo changes save straight away, with no approval. The other admins are told, with no buttons.
 
-### Adding a monitor or an admin
+### Adding an admin
 
-- `/addmonitor` and `/addadmin` work the same way: an invite link, a short setup, then approval by an existing admin.
-- Monitors are told what they'll receive. Admins are told what they can do. Both then tap [Join] or [No thanks].
+- `/addadmin` gives an invite link, then a short setup, then approval by an existing admin. Requests run out like contacts' (see "Reminders and running out" above).
+- They're told what admins can do, including choosing to get copies of voice notes, and tap [Join] or [No thanks].
 - Their name on the box is their Telegram first name.
-- When a new admin is approved, every admin's approval message changes to "[Name] is now an admin, approved by [Admin]."
-- One person can hold several roles: an existing contact can accept a monitor invite, for example.
+- When a new admin is approved, every admin's approval message changes to "[Name] is now an admin, approved by [Admin]." The new admin starts with copies off, and their welcome message says to send `/copies` to choose.
+- An existing contact can accept an admin invite and be both.
+- There's no `/addmonitor`. Monitor invite links and requests saved by older versions are dropped: a monitor link that someone taps gets no reply, like a made-up link.
 
 ### Removing people
 
 - Through `/settings`, with a confirmation. Removing a contact removes them and their messages from the device. Their Telegram chat history isn't affected.
 - Removed contacts aren't messaged when they're removed. If they later send the box anything, they're told "This box isn't taking voice notes from you at the moment.", at most once a day (see "Talking to the bot" in section 9).
-- Removed monitors aren't told anything; they just stop getting copies. Removed admins are told (see section 12).
+- Removed admins are told (see section 12), and stop getting copies.
 
-## 11. Monitoring (BCC)
+## 11. Copies of voice notes (BCC)
 
-- One setting for the whole device: Off, Sent only, Received only, or All.
-- Every monitor gets a copy of each matching voice note, labelled with who it's from and to, e.g. "[Child] to Granny, 14:32".
+- Only admins can get copies. Each admin chooses their own setting: Off, Sent only (the ones the child sends), Received only (the ones the child receives), or All. It starts at Off, for new admins and for every admin when this changed. (Decided 29 Nov 2026; before then there was a separate monitor role and one setting for the whole box.)
+- An admin sets it with `/copies off`, `/copies sent`, `/copies received` or `/copies all`, which changes it for the admin who sends it, or with "My copies" in `/settings`, which shows their own setting with a tick. Nobody can change another admin's setting.
+- Each copy is labelled with who it's from and to, e.g. "[Child] to Granny, 14:32".
   - The time is when the voice note was sent, in the box's own timezone. It's left off until the clock is set and the timezone confirmed.
-  - A monitor who is also the contact in that conversation doesn't get a copy: they already have the voice note.
-  - Copies wait and retry like everything else if the box is offline. A copy for someone who has since stopped being a monitor isn't sent. (Ticket 1.7.)
+  - An admin who is also the contact in that conversation doesn't get a copy: they already have the voice note. They still get copies of the child's conversations with other contacts, if their setting includes them.
+  - Copies wait and retry like everything else if the box is offline. A copy waiting for someone who has since stopped being an admin, or has turned their copies off, isn't sent. (Ticket 1.7.)
 - Copies reuse Telegram's stored copy of the audio (`file_id`), so nothing is uploaded twice.
-- Contacts are told about this during their setup.
+- Contacts are told during setup that the child's parents can hear voice notes to and from them (section 10), whatever the admins have chosen.
+- Anything saved by older versions: monitors who weren't admins are dropped, and the old box-wide setting is deleted when the box starts. Admins who were also monitors stay admins, with copies off.
 
 ## 12. Admin settings
 
-Admins send `/settings` to get a menu of buttons. The direct commands also work for anyone who prefers typing: `/contacts`, `/monitors` (or `/monitors off`, `sent`, `received`, `all`), `/admins`, `/quiethours 19:00 07:00` (or `off`), `/timezone France`, `/volume 70`, `/alertvolume 50`, `/maxrecording 360`, `/keepmessages 60`, `/childname Sam`, `/status` and `/trash getlast`. Sent without a value, each opens that part of the menu. To keep `/help` short, it only lists `/settings`, `/status` and `/trash`; the others are shortcuts for admins who know them.
+Admins send `/settings` to get a menu of buttons. The direct commands also work for anyone who prefers typing: `/contacts`, `/admins`, `/copies` (or `/copies off`, `sent`, `received`, `all`, for the admin who sends it), `/quiethours 19:00 07:00` (or `off`), `/timezone France`, `/volume 70`, `/alertvolume 50`, `/maxrecording 360`, `/keepmessages 60`, `/childname Sam`, `/status` and `/trash getlast`. Sent without a value, each opens that part of the menu. To keep `/help` short, it only lists `/settings`, `/status` and `/trash`; the others are shortcuts for admins who know them.
 
-- Removing anyone asks for confirmation first. When an admin is removed, the other admins and the person removed are told. Removed contacts and monitors aren't messaged at the time (a removed contact who gets in touch later is told the box isn't taking their voice notes, see section 9).
+- Removing anyone asks for confirmation first. When an admin is removed, the other admins and the person removed are told. Removed contacts aren't messaged at the time (a removed contact who gets in touch later is told the box isn't taking their voice notes, see section 9).
 - Voice volume can be set from 10% to 100%, so it can't be turned down to silent by mistake. It goes in steps of 10, to match the ten bars on the box: `/volume 75` saves 80% and says so. Alert volume can be anything from 0% to 100%; 0% means no chimes.
 - The child's name can be up to 30 characters. (It's only used in bot messages, not on the box's screen, so it doesn't need the 14-character limit contact names have.)
 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | Contacts | List, add (invite), remove | |
-| Monitors | List, add (invite), remove, set mode | Off |
+| My copies | Which voice notes this admin gets a copy of: Off, Sent only, Received only or All. Each admin has their own (section 11) | Off |
 | Admins | List, add (invite), remove | First admin from setup file |
 | Quiet hours | Child's do not disturb hours | 19:00 to 07:00 |
 | Timezone | Confirm or change the device's timezone | Guessed at setup |
@@ -296,7 +297,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 - **Memory:** secure connections (TLS) keep their buffers in PSRAM, not the ESP32's internal memory, which is too small for two connections alongside the screens and sound.
 - **Telegram client:** a small client of our own (`lib/telegram`) built on the network interface, not UniversalTelegramBot, so it runs and is tested on the desktop build. Decided in ticket 1.3; reasons in `docs/telegram.md`.
 - **Performance:** audio runs on one processor core, and screen and network on the other. The screen and SD card share an SPI bus, so access must be locked. Audio is buffered in PSRAM and written to the card in chunks. Screen and LED updates are limited to 15 to 20 per second while recording.
-- **Telegram:** long polling (`getUpdates`, 25 second timeout) with the connection kept open. Sending (the outbox, downloads, 👀 reactions, monitor copies and notices) uses a second connection of its own, so it never waits behind the long poll. Work waiting to be done is kept on the SD card (`/outbox` and `/jobs`), so it survives a restart. (Ticket 1.7.) The box saves how far through Telegram's messages it has got after handling each one, so nothing is handled twice after a restart. If the box restarts twice while handling the same message, that message is skipped, so one bad message can't keep restarting it. A new bot token starts again from that bot's first message.
+- **Telegram:** long polling (`getUpdates`, 25 second timeout) with the connection kept open. Sending (the outbox, downloads, 👀 reactions, copies for admins and notices) uses a second connection of its own, so it never waits behind the long poll. Work waiting to be done is kept on the SD card (`/outbox` and `/jobs`), so it survives a restart. (Ticket 1.7.) The box saves how far through Telegram's messages it has got after handling each one, so nothing is handled twice after a restart. If the box restarts twice while handling the same message, that message is skipped, so one bad message can't keep restarting it. A new bot token starts again from that bot's first message.
 - **Storage:** settings, secrets and people lists in the ESP32's internal memory (NVS). Messages, photos and indexes on the SD card. The layout is described at the top of `lib/app/src/app/storage/Paths.h`.
 
 ## 15. Risks to prove early

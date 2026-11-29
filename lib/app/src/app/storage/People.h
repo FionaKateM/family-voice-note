@@ -8,10 +8,19 @@
 
 namespace fvb {
 
-// An admin or monitor.
+// Which of the child's voice notes an admin gets a copy of. Each admin
+// chooses their own. Saved as a number, so never change these.
+enum class CopyMode : uint8_t { Off = 0, SentOnly = 1, ReceivedOnly = 2, All = 3 };
+
+// True if an admin with this setting wants a copy of a voice note the child
+// sent (`sent`) or received.
+bool copyWanted(CopyMode mode, bool sent);
+
+// An admin.
 struct Person {
     int64_t telegramId = 0;
     std::string name;  // their Telegram first name; may be empty until they first message the bot
+    CopyMode copies = CopyMode::Off;  // which voice notes they get a copy of
 };
 
 // An approved family member who appears on the box.
@@ -27,14 +36,13 @@ struct Contact {
     uint16_t sleepEnd = kDefaultSleepEnd;
 };
 
-// Admins, monitors and contacts, kept in internal memory (NVS).
+// Admins and contacts, kept in internal memory (NVS).
 //
-// One person can be in more than one list (a parent could be all three).
+// One person can be in both lists (a parent could be an admin and a contact).
 class People {
 public:
     // NVS strings are limited, so lists are capped. Far more than a family needs.
     static constexpr size_t kMaxAdmins = 10;
-    static constexpr size_t kMaxMonitors = 10;
     static constexpr size_t kMaxContacts = 30;
     // Removed contacts remembered so they can be told the box isn't taking their
     // voice notes. When the list is full the oldest is forgotten.
@@ -47,16 +55,19 @@ public:
     // ---- Admins ----
     std::vector<Person> admins() const;
     bool isAdmin(int64_t telegramId) const;
-    // Adds, or updates the name if already an admin. False if the list is full.
+    // Adds, or updates the name if already an admin (keeping their copies
+    // setting). False if the list is full.
     bool addAdmin(const Person& person);
+    // Off for anyone who isn't an admin.
+    CopyMode copyMode(int64_t telegramId) const;
+    // False if they aren't an admin.
+    bool setCopyMode(int64_t telegramId, CopyMode mode);
     // False if they aren't an admin, or if they're the last one (the last admin can't be removed).
     bool removeAdmin(int64_t telegramId);
 
-    // ---- Monitors ----
-    std::vector<Person> monitors() const;
-    bool isMonitor(int64_t telegramId) const;
-    bool addMonitor(const Person& person);
-    bool removeMonitor(int64_t telegramId);
+    // Forgets the monitors list saved by versions before admins chose their
+    // own copies. Monitors who weren't admins are dropped. Safe to call every start.
+    void forgetOldMonitors();
 
     // ---- Contacts ----
     std::vector<Contact> contacts() const;  // in the order they were added

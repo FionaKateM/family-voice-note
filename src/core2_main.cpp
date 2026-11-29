@@ -3,7 +3,7 @@
 // The same box as the desktop build (src/desktop_main.cpp), on real hardware:
 //   - the screens run in loop(), on core 1
 //   - Telegram (the bot's long poll and replies) runs on a task of its own
-//   - sending (the outbox, downloads, reactions, monitor copies) runs on
+//   - sending (the outbox, downloads, reactions, copies for admins) runs on
 //     another, with its own connection, so it never waits behind the long poll
 //   - sound decodes and encodes on core 0 (see Core2Audio)
 //
@@ -181,7 +181,7 @@ void telegramTask(void*) {
     vTaskDelete(nullptr);
 }
 
-// Sending: the outbox, downloads, reactions and monitor copies.
+// Sending: the outbox, downloads, reactions and copies for admins.
 void sendingTask(void*) {
     while (true) {
         if (!network.isConnected()) {

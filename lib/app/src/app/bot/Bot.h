@@ -82,7 +82,7 @@ private:
 };
 
 // The conversation engine. Reads messages and button presses from Telegram,
-// works out who sent each one (admin, contact, monitor or nobody), and passes it
+// works out who sent each one (admin, contact or nobody), and passes it
 // to the right handler:
 //
 //   1. Anyone who isn't in a list and isn't partway through an invite is ignored,

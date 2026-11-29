@@ -13,7 +13,7 @@ namespace fvb {
 
 // Adding people to the box (section 10 of the requirements):
 //
-//   /addcontact, /addmonitor, /addadmin   an admin gets an invite link to pass on
+//   /addcontact, /addadmin                an admin gets an invite link to pass on
 //   the invite link                       starts that person's setup conversation
 //   approval                              every admin gets "Approve? [Yes] [No]"
 //   /me                                   contacts change their own details
@@ -22,18 +22,19 @@ namespace fvb {
 // A new contact's photo is downloaded when they finish setup, so admins see it
 // in the "Approve?" message. A new name or photo from /me is kept separately
 // (the photo in /pending on the card) until an admin answers; the box keeps
-// showing the old ones until then. Both kinds of approval send every admin a
-// reminder after 6 days with no answer, and run out after 7: anything new is
-// deleted and the contact is told.
+// showing the old ones until then. Every kind of approval (new contacts, new
+// admins, and name and photo changes) sends every admin a reminder after 6 days
+// with no answer, and runs out after 7: anything new is deleted and the person
+// is told.
 //
 // An admin can add themselves as a contact from /addcontact, with no invite
 // link and no approval, and their own name and photo changes save straight
 // away. The other admins are told, with no buttons.
 //
 // Contact setup asks what the child calls them, their country and time zone,
-// their sleep hours and their photo, then shows the notice that parents may hear
-// their voice notes. Monitor and admin setup explain what the role means and
-// ask them to join.
+// their sleep hours and their photo, then shows the notice that parents can hear
+// their voice notes. Admin setup explains what admins can do and asks them to
+// join.
 //
 // Someone whose setup was stopped, or forgotten after a week with no reply,
 // isn't ignored if they come back: they're told to tap their link again or to
@@ -59,14 +60,14 @@ public:
     ~InviteFlows();
 
     InviteStore& invites() { return invites_; }
-    // Sends the admin an invite link for the role, as /addmonitor and /addadmin
+    // Sends the admin an invite link for the role, as /addadmin
     // do. Also used by the /settings menu.
     void makeInvite(Context& ctx, InviteRole role);
     // /addcontact, and Add in the /settings Contacts menu: an admin who isn't a
     // contact yet is asked "Me or Someone else?", anyone else gets an invite link.
     void addContact(Context& ctx);
 
-    // How long a new contact, or a name or photo change, waits for an answer
+    // How long a request (to join, or a name or photo change) waits for an answer
     // before every admin is reminded, and before it runs out.
     static constexpr int64_t kRemindAfterSeconds = 6 * 24 * 60 * 60;
     static constexpr int64_t kExpireAfterSeconds = 7 * 24 * 60 * 60;
@@ -79,7 +80,6 @@ public:
 
     // Conversation names. Saved with conversations, so never change them.
     static constexpr const char* kContactSetup = "contact_setup";
-    static constexpr const char* kMonitorSetup = "monitor_setup";
     static constexpr const char* kAdminSetup = "admin_setup";
     static constexpr const char* kMe = "me";
 
@@ -148,7 +148,6 @@ private:
     PendingStore pending_;
     std::unique_ptr<ContactDetails> contactSetup_;
     std::unique_ptr<ContactDetails> me_;
-    std::unique_ptr<JoinRole> monitorSetup_;
     std::unique_ptr<JoinRole> adminSetup_;
     int64_t lastCheck_ = 0;
 };

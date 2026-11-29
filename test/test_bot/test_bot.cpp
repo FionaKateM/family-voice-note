@@ -17,7 +17,6 @@ using namespace fvb::telegram;
 
 static const long long kAdmin = 1001;
 static const long long kContact = 2002;
-static const long long kMonitor = 3003;
 static const long long kEveryRole = 4004;
 static const long long kStranger = 9009;
 static const long long kBotId = 42;
@@ -109,8 +108,6 @@ void setUp() {
     parent.telegramId = kEveryRole;
     parent.name = "Dad";
     storage->people.addContact(parent);
-    storage->people.addMonitor(Person{kMonitor, "Guardian"});
-    storage->people.addMonitor(Person{kEveryRole, "Other parent"});
     storage->settings.setChildName("Child");
     questions = new Questions();
     calls.clear();
@@ -345,20 +342,18 @@ void test_help_shows_contacts_only_their_commands() {
     TEST_ASSERT_FALSE(contains(text, "/ask"));
 }
 
-void test_help_for_monitors() {
-    say(kMonitor, "/help");
-    const std::string text = onlyReply(kMonitor);
-    TEST_ASSERT_TRUE(contains(text, "copies of Child's voice notes"));
-    TEST_ASSERT_FALSE(contains(text, "/ask"));
-    TEST_ASSERT_FALSE(contains(text, "/hello"));
+void test_former_monitors_are_strangers() {
+    // Monitors are no longer a role. One saved by an older version is ignored.
+    hw->settings.setString("monitors", "3003\tGuardian\n");
+    say(3003, "/help");
+    TEST_ASSERT_EQUAL(0, replies(3003).size());
 }
 
-void test_someone_with_every_role_gets_everything() {
+void test_admin_who_is_a_contact_gets_everything() {
     say(kEveryRole, "/help");
     const std::string text = onlyReply(kEveryRole);
     TEST_ASSERT_TRUE(contains(text, "/ask"));
     TEST_ASSERT_TRUE(contains(text, "/hello"));
-    TEST_ASSERT_TRUE(contains(text, "copies"));
 }
 
 void test_admin_commands_are_turned_down_for_others() {
@@ -686,8 +681,8 @@ int main() {
     RUN_TEST(test_start_greets_known_people);
     RUN_TEST(test_help_shows_admins_their_commands);
     RUN_TEST(test_help_shows_contacts_only_their_commands);
-    RUN_TEST(test_help_for_monitors);
-    RUN_TEST(test_someone_with_every_role_gets_everything);
+    RUN_TEST(test_former_monitors_are_strangers);
+    RUN_TEST(test_admin_who_is_a_contact_gets_everything);
     RUN_TEST(test_admin_commands_are_turned_down_for_others);
     RUN_TEST(test_admin_checked_every_time);
     RUN_TEST(test_unknown_command);
