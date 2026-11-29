@@ -663,6 +663,14 @@ void test_store_removes_expired() {
     TEST_ASSERT_EQUAL(2, conversations.all().size());
 }
 
+void test_child_name_ending_in_s_in_bot_messages() {
+    storage->settings.setChildName("JAMES");
+    say(kContact, "/start");
+    const std::string text = onlyReply(kContact);
+    TEST_ASSERT_TRUE_MESSAGE(contains(text, "This is JAMES' voice box."), text.c_str());
+    TEST_ASSERT_FALSE(contains(text, "JAMES's"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_bad_token_stops_the_bot);
@@ -712,5 +720,6 @@ int main() {
     RUN_TEST(test_store_makes_room_by_dropping_the_quietest);
     RUN_TEST(test_store_refuses_one_that_is_too_big);
     RUN_TEST(test_store_removes_expired);
+    RUN_TEST(test_child_name_ending_in_s_in_bot_messages);
     return UNITY_END();
 }

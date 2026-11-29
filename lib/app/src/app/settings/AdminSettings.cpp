@@ -4,6 +4,7 @@
 #include <set>
 #include <vector>
 
+#include "app/Names.h"
 #include "app/Version.h"
 #include "app/audio/Volume.h"
 #include "app/bot/Pickers.h"
@@ -398,7 +399,7 @@ private:
         int64_t id = 0;
         text::parseInt(state.get("remove_id"), id);
         People& people = s_.storage_.people;
-        const std::string box = child() + "'s box";
+        const std::string box = possessive(child()) + " box";
 
         if (kind == "rc") {
             Contact c;
@@ -457,7 +458,7 @@ private:
 
         if (page == "contacts") {
             const auto contacts = people.contacts();
-            std::string text = "Contacts on " + child() + "'s box (" + std::to_string(contacts.size()) + " of " +
+            std::string text = "Contacts on " + possessive(child()) + " box (" + std::to_string(contacts.size()) + " of " +
                                std::to_string(People::kMaxContacts) + "):";
             if (contacts.empty()) text += "\nNone yet.";
             for (const auto& c : contacts) {
@@ -521,7 +522,7 @@ private:
             if (kind == "rc") {
                 Contact c;
                 people.findContact(static_cast<uint32_t>(id), c);
-                text = "Remove " + c.name + " from " + child() + "'s box? Their voice notes on the box are deleted too. "
+                text = "Remove " + c.name + " from " + possessive(child()) + " box? Their voice notes on the box are deleted too. "
                        "Nothing changes in their Telegram app.";
                 backTo = "go:contacts";
             } else {
@@ -643,7 +644,7 @@ private:
         };
         if (s_.onUpdate_) k[4].push_back(ctx.button("Update", "update"));  // beside Screen dim and Child's name
         if (!note.empty()) return note + "\n\nAnything else?";
-        return "Settings for " + child() + "'s box. What would you like to look at or change?";
+        return "Settings for " + possessive(child()) + " box. What would you like to look at or change?";
     }
 
     AdminSettings& s_;
@@ -837,8 +838,8 @@ void AdminSettings::askAboutCopies(Context& ctx) {
         }
         const InlineKeyboard keyboard = inRows(buttons, 2);
         // There's no default: they get no copies until they choose.
-        const std::string ask = "Admins of " + child + "'s box can get copies of " + child +
-                                "'s voice notes. You won't get any until you choose.\n\n" + copies::question(child);
+        const std::string ask = "Admins of " + possessive(child) + " box can get copies of " + possessive(child) +
+                                " voice notes. You won't get any until you choose.\n\n" + copies::question(child);
         if (!ctx.telegram().sendMessage(admin.telegramId, ask, &keyboard)) {
             ctx.log().warning("Couldn't ask an admin about copies; will try again");
             return;  // probably offline: try again next time
@@ -897,7 +898,7 @@ std::string AdminSettings::setChildName(const std::string& typed, std::string& p
 // /status and /trash getlast
 
 std::string AdminSettings::statusText() const {
-    std::string out = storage_.settings.childName() + "'s box\n";
+    std::string out = possessive(storage_.settings.childName()) + " box\n";
 
     const int8_t battery = power_.batteryPercent();
     out += "\nBattery: ";

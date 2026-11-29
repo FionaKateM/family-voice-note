@@ -7,6 +7,7 @@
 #include <string>
 
 #include "app/Version.h"
+#include "app/Names.h"
 #include "app/screens/ScreenLayout.h"
 #include "app/screens/Screens.h"
 #include "app/storage/Bin.h"
@@ -304,7 +305,7 @@ void Screens::drawStarting() {
         return;
     }
     const int16_t maxWidth = kWidth - 20;
-    const std::string title = name + "'s voice box";
+    const std::string title = possessive(name) + " voice box";
     if (d.textWidth(title, 2) <= maxWidth) {
         centredText(d, kWidth / 2, 90, title, kWhite, 2);
         centredText(d, kWidth / 2, 130, version, kGrey, 2);
@@ -312,7 +313,7 @@ void Screens::drawStarting() {
     }
     // A long name: "<name>'s" on one line and "voice box" under it.
     uint8_t size = 2;
-    const std::string line = fitted(d, name + "'s", maxWidth, size);
+    const std::string line = fitted(d, possessive(name), maxWidth, size);
     centredText(d, kWidth / 2, 70, line, kWhite, size);
     centredText(d, kWidth / 2, 105, "voice box", kWhite, 2);
     centredText(d, kWidth / 2, 145, version, kGrey, 2);
@@ -330,14 +331,14 @@ void Screens::drawHolding() {
         return;
     }
     const int16_t maxWidth = kWidth - 20;
-    const std::string title = name + "'s voice box";
+    const std::string title = possessive(name) + " voice box";
     if (d.textWidth(title, 2) <= maxWidth) {
         centredText(d, kWidth / 2, 110, title, kWhite, 2);
         return;
     }
     // A long name: "<name>'s" on one line and "voice box" under it.
     uint8_t size = 2;
-    centredText(d, kWidth / 2, 90, fitted(d, name + "'s", maxWidth, size), kWhite, size);
+    centredText(d, kWidth / 2, 90, fitted(d, possessive(name), maxWidth, size), kWhite, size);
     centredText(d, kWidth / 2, 125, "voice box", kWhite, 2);
 }
 

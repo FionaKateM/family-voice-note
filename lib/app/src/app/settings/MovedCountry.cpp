@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "app/Names.h"
 #include "app/bot/Pickers.h"
 #include "app/settings/AdminSettings.h"
 #include "app/storage/TextRecord.h"
@@ -94,7 +95,7 @@ bool MovedCountry::check(const std::string& wifiName, const LocationGuess& guess
     q.country = here;
     q.zone = guess.zone ? guess.zone->name : "";
     const std::string target = switchTo(q.country, q.zone);
-    std::string text = "Looks like " + childName() + "'s box is now in " + countryName(here) + ". Switch to " +
+    std::string text = "Looks like " + possessive(childName()) + " box is now in " + countryName(here) + ". Switch to " +
                        target + " time?";
     if (q.zone.empty()) text += " You'll be asked which city is nearest.";
     text += "\n\nAt the moment it's on " + timezonePicker::describe(storage_.settings.timezone()) + " time.";

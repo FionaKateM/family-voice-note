@@ -1496,6 +1496,22 @@ void test_zzz_is_on_top_of_the_photo() {
     TEST_ASSERT_EQUAL(3, letters);
 }
 
+// ---------------------------------------------------------------------------
+// Possessive names (ticket 2.11)
+
+void test_child_name_ending_in_s_on_the_box() {
+    Box box;
+    box.storage.settings.setChildName("Dennis");
+    box.addContact("Granny");
+    box.screens.begin();
+    TEST_ASSERT_TRUE(box.hw.display.shows("Dennis' voice box"));  // starting up
+    TEST_ASSERT_FALSE(box.hw.display.shows("Dennis's"));
+    box.wait(Screens::kStartingScreenMs + DeviceSettings::kDefaultIdleDimSeconds * 1000);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    TEST_ASSERT_TRUE(box.hw.display.shows("Dennis' voice box"));  // the holding screen
+    TEST_ASSERT_FALSE(box.hw.display.shows("Dennis's"));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_starts_with_name_and_version_then_home);
@@ -1586,5 +1602,6 @@ int main(int, char**) {
     RUN_TEST(test_new_message_in_quiet_hours_doesnt_brighten_the_screen);
     RUN_TEST(test_unread_glow_behind_middle_and_side_contacts);
     RUN_TEST(test_zzz_is_on_top_of_the_photo);
+    RUN_TEST(test_child_name_ending_in_s_on_the_box);
     return UNITY_END();
 }
