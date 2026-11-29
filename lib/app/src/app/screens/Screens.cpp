@@ -172,6 +172,7 @@ void Screens::goToContact() {
 
 void Screens::dimScreen() {
     dimmed_ = true;
+    dirty_ = true;  // the holding screen
     hw_.display.setBrightness(kDimBrightness);
     hw_.log.debug("Screen dimmed");
 }

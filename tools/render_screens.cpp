@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
     fh.clock.timeSet = true;
     fh.clock.unixSeconds = kNow;
     storage.settings.setTimezone("Asia/Bangkok");
+    storage.settings.setChildName("Child");
     auto add = [&](const char* name, const char* tz) {
         Contact c; static int64_t id = 1000; c.telegramId = ++id; c.name = name; c.timezone = tz;
         return storage.people.addContact(c);
@@ -93,5 +94,7 @@ int main(int argc, char** argv) {
     fh.input.press(Button::Left); deliver();   // Cousin, with an unread message, now on the side
     fh.clock.bootMs += 1000; screens.tick();
     save(canvas, "11-list-unread-side");
+    fh.clock.bootMs += storage.settings.idleDimSeconds() * 1000; screens.tick();
+    save(canvas, "12-holding");
     return 0;
 }

@@ -1225,6 +1225,40 @@ void test_screen_dims_after_a_minute_with_nothing_pressed() {
     TEST_ASSERT_EQUAL(Screens::kDimBrightness, box.hw.display.brightness);
 }
 
+void test_dimmed_screen_is_the_holding_screen() {
+    Box box;
+    box.storage.settings.setChildName("Child");
+    box.addContact("Granny");
+    box.start();
+    TEST_ASSERT_TRUE(box.hw.display.shows("Granny"));
+    box.wait(kDimMs);
+    // Only "Child's voice box": no contacts, controls or version.
+    TEST_ASSERT_EQUAL(1, box.hw.display.shown.size());
+    TEST_ASSERT_EQUAL_STRING("Child's voice box", box.hw.display.shown[0].c_str());
+    box.press(Button::Middle);  // back as it was
+    TEST_ASSERT_TRUE(box.hw.display.shows("Granny"));
+    TEST_ASSERT_FALSE(box.hw.display.shows("voice box"));
+
+    // On review too: the holding screen, then review again.
+    box.open();
+    box.record(4000);
+    box.wait(kDimMs);
+    TEST_ASSERT_TRUE(box.hw.display.shows("Child's voice box"));
+    box.tap(160, 120);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
+    TEST_ASSERT_FALSE(box.hw.display.shows("voice box"));
+}
+
+void test_holding_screen_with_a_long_name() {
+    Box box;
+    box.storage.settings.setChildName("Maximiliana-Josephina");
+    box.addContact("Granny");
+    box.start();
+    box.wait(kDimMs);
+    TEST_ASSERT_TRUE(box.hw.display.shows("Maximiliana-Josephina's"));
+    TEST_ASSERT_TRUE(box.hw.display.shows("voice box"));
+}
+
 void test_any_press_restarts_the_idle_time() {
     Box box;
     box.addContact("Granny");
@@ -1530,6 +1564,8 @@ int main(int, char**) {
     RUN_TEST(test_leds_follow_the_voice_while_recording);
     RUN_TEST(test_leds_pulse_when_something_is_unread_and_go_off_once_heard);
     RUN_TEST(test_screen_dims_after_a_minute_with_nothing_pressed);
+    RUN_TEST(test_dimmed_screen_is_the_holding_screen);
+    RUN_TEST(test_holding_screen_with_a_long_name);
     RUN_TEST(test_any_press_restarts_the_idle_time);
     RUN_TEST(test_idle_dim_time_is_the_admins_setting);
     RUN_TEST(test_waking_tap_does_nothing_else);

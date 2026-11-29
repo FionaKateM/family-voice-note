@@ -56,7 +56,8 @@ namespace fvb {
 //              (ticket 2.10; it used to be binned after 2 minutes).
 //
 // Idle dim (ticket 2.10): after the admin's idle dim time (default 1 minute)
-// with no taps or button presses, the screen dims. The time doesn't count
+// with no taps or button presses, the screen dims and shows the holding screen:
+// "<name>'s voice box", white on black, nothing else. The time doesn't count
 // while something is playing or recording. The next tap or press only
 // brightens it, and does nothing else, so a toddler's wake-up tap can't open a
 // contact or start a recording. On waking, a recording on review stays there;
@@ -208,6 +209,7 @@ private:
     // ---- Drawing (ScreenDrawing.cpp) ----
     void draw();
     void drawStarting();
+    void drawHolding();
     void drawNoContacts();
     void drawHome();
     void drawListItem(int slot, float place, bool decorations);

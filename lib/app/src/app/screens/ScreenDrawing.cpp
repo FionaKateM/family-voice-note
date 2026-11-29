@@ -267,6 +267,12 @@ std::string Screens::messageTimeText(int64_t time) const {
 }
 
 void Screens::draw() {
+    // Dimmed: the holding screen, whatever is underneath it.
+    if (dimmed_) {
+        drawHolding();
+        hw_.display.present();
+        return;
+    }
     switch (screen_) {
         case Screen::Starting: drawStarting(); break;
         case Screen::NoContacts: drawNoContacts(); break;
@@ -304,6 +310,29 @@ void Screens::drawStarting() {
     centredText(d, kWidth / 2, 70, line, kWhite, size);
     centredText(d, kWidth / 2, 105, "voice box", kWhite, 2);
     centredText(d, kWidth / 2, 145, version, kGrey, 2);
+}
+
+// The holding screen while dimmed: "<name>'s voice box", white on black,
+// nothing else. (No version, unlike the starting screen.)
+void Screens::drawHolding() {
+    Display& d = hw_.display;
+    d.clear();
+    d.fillRect(0, 0, kWidth, kHeight, Colour{0, 0, 0});
+    const std::string name = storage_.settings.childName();
+    if (name.empty()) {
+        centredText(d, kWidth / 2, 110, "Family Voice Box", kWhite, 2);
+        return;
+    }
+    const int16_t maxWidth = kWidth - 20;
+    const std::string title = name + "'s voice box";
+    if (d.textWidth(title, 2) <= maxWidth) {
+        centredText(d, kWidth / 2, 110, title, kWhite, 2);
+        return;
+    }
+    // A long name: "<name>'s" on one line and "voice box" under it.
+    uint8_t size = 2;
+    centredText(d, kWidth / 2, 90, fitted(d, name + "'s", maxWidth, size), kWhite, size);
+    centredText(d, kWidth / 2, 125, "voice box", kWhite, 2);
 }
 
 void Screens::drawNoContacts() {
