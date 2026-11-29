@@ -117,6 +117,18 @@ void binIcon(Display& d, int16_t cx, int16_t cy, int16_t radius) {
     d.fillTriangle(cx - px(10), cy - px(5), cx + px(8), cy + px(13), cx - px(8), cy + px(13), kWhite);
 }
 
+// Send: a paper aeroplane flying up and to the right. Two wings meeting at the
+// nose, the lower one a shade darker so the fold shows.
+void paperPlane(Display& d, int16_t cx, int16_t cy, Colour colour) {
+    const Colour fold{static_cast<uint8_t>(colour.r * 4 / 5), static_cast<uint8_t>(colour.g * 4 / 5),
+                      static_cast<uint8_t>(colour.b * 4 / 5)};
+    const int16_t noseX = cx + 17, noseY = cy - 15;
+    const int16_t foldX = cx - 2, foldY = cy + 4;
+    d.fillTriangle(noseX, noseY, cx - 19, cy - 1, foldX, foldY, colour);   // upper wing
+    d.fillTriangle(noseX, noseY, foldX, foldY, cx + 2, cy + 19, fold);     // lower wing
+    d.fillTriangle(foldX, foldY, cx + 2, cy + 19, cx - 6, cy + 10, fold);  // the tail tuck
+}
+
 // A round button above one of the three buttons under the screen.
 void control(Display& d, int index, int16_t radius, Colour fill) {
     d.fillCircle(kButtonX[index], kButtonHintY, radius, fill);
@@ -444,8 +456,7 @@ void Screens::drawReview() {
     }
     const int16_t y = kButtonHintY;
     control(d, 1, kMainControlRadius, kGreen);
-    thickLine(d, kButtonX[1] - 13, y, kButtonX[1] + 9, y, 7, kWhite);  // an arrow: send it off
-    d.fillTriangle(kButtonX[1] + 3, y - 12, kButtonX[1] + 3, y + 12, kButtonX[1] + 16, y, kWhite);
+    paperPlane(d, kButtonX[1], y, kWhite);
     binIcon(d, kButtonX[2], kButtonHintY, kControlRadius);
 }
 void Screens::drawConfirm() {
