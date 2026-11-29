@@ -48,7 +48,7 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **2.4 Wi-Fi setup.** Remembering several networks, the setup hotspot with its password on screen, and the setup problem screens.
 
-**2.5 Real screens.** Built from what Fiona decides in testing: home, recording, review, history, unread, asleep, quiet hours, low battery and offline.
+**2.5 Real screens.** Includes an admin setting to turn swipes off (requirements section 12), built once the screens are settled. Built from what Fiona decides in testing: home, recording, review, history, unread, asleep, quiet hours, low battery and offline.
 
 **2.6 Audio polish.** Volume levels, levelling of quiet and loud voices, the hearing safety cap and chimes.
 

@@ -224,6 +224,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 | Max recording | Longest single voice note (10 to 900 seconds) | 360 seconds |
 | Keep messages | Days before messages are removed from the device (0 to 3650, 0 means forever) | 60 |
 | Child's name | Used in bot messages | From setup file |
+| Swipes | On or off. Off means the screens work by buttons and taps only, for a child who finds swiping hard. Everything a swipe does must also be possible without one. (`/swipes on` or `off`) | On |
 | Status (`/status`) | Battery and charging, Wi-Fi strength, storage used (MB and %), firmware version, messages waiting to send | |
 | Last deleted (`/trash getlast`) | Sends the admin the most recent recording from the bin | |
 | Update (`/update`, or the Update button) | See section 13 | |
