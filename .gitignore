@@ -28,3 +28,7 @@ Thumbs.db
 
 # Screen previews (scripts/render-screens.sh)
 render-out/
+
+# Local editor settings and Claude Code output folders
+.vscode/
+Claude outputs/
