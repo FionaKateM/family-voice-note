@@ -54,3 +54,10 @@ Fiona is a product manager with an AI background and some Swift experience, but 
 - Unit tests run on the desktop build and in GitHub Actions on every push.
 
 See section 14 of `docs/requirements.md` for libraries and performance rules.
+
+## Working on the screens
+
+- `scripts/render-screens.sh` draws every screen to pictures in `render-out/` (and `render-out/sheet.png`) using the laptop build's in-memory screen. Use it to check a layout before Fiona installs anything. Text is the pixel font and photos show as initials; on the Core2 the text is DejaVu Sans and shapes are anti-aliased.
+- `pio run -e core2-demo -t upload` installs a demo with 8 pretend contacts kept in memory, for trying screen designs on the device. It doesn't touch the SD card or saved settings; `pio run -e core2 -t upload` puts the real box back.
+- Fiona's Core2 is on `/dev/cu.usbserial-016308AF`. The serial monitor needs `-b 115200`, and `-f default -f log2file` saves a log into the project folder that Claude can read.
+
