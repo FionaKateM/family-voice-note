@@ -9,7 +9,7 @@ namespace fvb {
 // a release ready: the release workflow (.github/workflows/release.yml) reads it
 // from this line and refuses to publish a version that already exists. Keep the
 // line in exactly this form so the workflow can find it.
-constexpr const char* kFirmwareVersion = "0.1.0";
+constexpr const char* kFirmwareVersion = "0.2.0";
 
 // The version the box says it's running: in logs, on the start-up screen, in
 // /status and when checking for updates. The same as kFirmwareVersion, except
