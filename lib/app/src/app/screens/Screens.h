@@ -11,7 +11,7 @@
 namespace fvb {
 
 // What the child sees and touches: the contacts list (home), a contact's own
-// screen, recording, review and history.
+// screen (their conversation), recording and review.
 //
 // ROUGH DRAFTS (ticket 1.11). These exist so the whole flow can be tried on the
 // laptop. The real look and controls are decided on the device in ticket 2.5.
@@ -28,13 +28,13 @@ namespace fvb {
 //              either side. Left/Right, swipe, or tap a side contact or an
 //              arrow: move. Middle, or tap the middle contact or the ring:
 //              open their screen. Nothing plays or records from here.
-//   Contact    One person, laid out like a chat: their last few voice notes as
-//              bubbles, theirs on the left and the child's on the right. Tap a
-//              bubble to play it (tap again to stop). The back arrow (top left),
-//              or swipe right: back to the list. The left button is free for
-//              now. Middle: record. Right: play (the oldest unread message,
-//              otherwise the newest); press again to stop. Tap the list icon
-//              (top right): history.
+//   Contact    One person, laid out like a chat: their voice notes as bubbles,
+//              theirs on the left and the child's on the right, newest at the
+//              bottom. Tap a bubble to play it (tap again to stop). Left, or
+//              tap the up arrow, or swipe down: older messages. Right, or tap
+//              the down arrow, or swipe up: newer. Middle: record. The back
+//              arrow (top left), or swipe right: back to the list. Opens at the
+//              oldest unheard message, so none are off the screen.
 //              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
 //   Review     Left: listen. Middle: send. Right: delete. Tap the icon at the
@@ -42,9 +42,6 @@ namespace fvb {
 //   Confirm    Right (tick): yes. Left or Middle (cross): no.
 //              Review and confirm left alone for 2 minutes: binned, back to
 //              the contact's screen. Send and delete also go back there.
-//   History    Left/Right: move up/down the list. Middle: play or stop the
-//              highlighted message. Tap a message to play it. Tap the back
-//              arrow or swipe right: back to the contact's screen.
 //
 // Everything here runs from App::tick, so it shares the box's lock with the bot.
 class Screens {
@@ -53,12 +50,11 @@ public:
         Starting,         // name and version, briefly
         NoContacts,       // nobody to talk to yet: a note for the parent
         Home,     // the contacts list
-        Contact,  // one contact: play, record, history
+        Contact,  // one contact: their conversation, and record
         Recording,
         Review,
         ConfirmRerecord,
         ConfirmDelete,
-        History,
     };
 
     static constexpr uint32_t kStartingScreenMs = 1500;
@@ -77,7 +73,6 @@ public:
     // A contact's screen left this long with nothing pressed or playing goes
     // back to the contacts list, so the box shows everyone when it's left alone.
     static constexpr uint32_t kContactTimeoutMs = 2 * 60 * 1000;
-    static constexpr size_t kHistoryRowsShown = 5;
     // Voice notes shown as bubbles on a contact's screen.
     static constexpr size_t kBubblesShown = 3;
 
@@ -89,8 +84,6 @@ public:
     // or recording ends, and redraws when needed.
     void tick();
     void handle(const InputEvent& event);
-    // Opens the history screen for the current contact, from their screen.
-    void openHistory();
 
     // ---- For tests ----
     Screen screen() const { return screen_; }
@@ -99,7 +92,16 @@ public:
     // The message being played (0 if nothing is, or if it's the review recording).
     uint32_t playingMessage() const { return playing_ == Playing::Message ? playingMessage_ : 0; }
     bool isPlayingRecording() const { return playing_ == Playing::Recording; }
-    size_t historySelection() const { return historySelected_; }
+    // How many messages back the conversation is scrolled (0: the newest).
+    size_t conversationScroll() const { return scroll_; }
+    // The centre of the nth bubble on screen, counting from the top. False if
+    // there isn't one.
+    bool bubbleCentre(size_t n, int16_t& x, int16_t& y) const {
+        if (n >= bubbles_.size()) return false;
+        x = static_cast<int16_t>(bubbles_[n].x + bubbles_[n].w / 2);
+        y = static_cast<int16_t>(bubbles_[n].y + bubbles_[n].h / 2);
+        return true;
+    }
     uint32_t reviewDurationMs() const { return recordedMs_; }
 
 private:
@@ -126,21 +128,19 @@ private:
     void handleRecording(const InputEvent& event);
     void handleReview(const InputEvent& event);
     void handleConfirm(const InputEvent& event);
-    void handleHistory(const InputEvent& event);
 
     // ---- Actions ----
     void startRecording();
     void stopRecording();
     void sendRecording();
     void binRecording();
-    void playForContact();
+    void openContact();
+    void scrollConversation(int step);
+    size_t maxScroll() const;
     void playMessage(uint32_t contact, const StoredMessage& message);
     void playRecording();
     void stopPlaying();
     void checkPlaybackEnded();
-    void loadHistory();
-    void moveHistorySelection(int step);
-    void playHistorySelection();
 
     // ---- LEDs ----
     void updateLeds(uint64_t now);
@@ -157,7 +157,6 @@ private:
     void drawRecording();
     void drawReview();
     void drawConfirm();
-    void drawHistory();
     void drawPhoto(const Contact& contact, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed);
     std::string messageTimeText(int64_t time) const;
 
@@ -192,9 +191,7 @@ private:
     uint64_t recordingStarted_ = 0;
     uint32_t recordedMs_ = 0;
 
-    std::vector<StoredMessage> history_;  // newest first
-    size_t historySelected_ = 0;
-    size_t historyTop_ = 0;  // first row shown
+    size_t scroll_ = 0;  // on a contact's screen: messages back from the newest
 
     // What the LEDs were last set to, so they're only sent when something changes.
     uint8_t ledMode_ = 0xff;

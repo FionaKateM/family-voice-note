@@ -83,6 +83,13 @@ struct Box {
         screens.tick();
     }
 
+    // Taps the nth bubble on a contact's screen, counting from the top.
+    void tapBubble(size_t n) {
+        int16_t x = 0, y = 0;
+        TEST_ASSERT_TRUE_MESSAGE(screens.bubbleCentre(n, x, y), "no bubble there");
+        tap(x, y);
+    }
+
     // Opens the current contact's screen from the list.
     void open() {
         if (screens.screen() == Screens::Screen::Home) press(Button::Middle);
@@ -220,7 +227,7 @@ void test_with_two_contacts_the_other_is_only_on_the_right() {
     TEST_ASSERT_EQUAL(a, box.screens.currentContact());
 }
 
-void test_swiping_up_no_longer_opens_history() {
+void test_swiping_up_on_the_list_does_nothing() {
     Box box;
     box.addContact("Granny");
     box.start();
@@ -304,17 +311,6 @@ void test_back_to_the_list_with_the_arrow_or_a_swipe_not_the_left_button() {
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
 }
 
-void test_history_icon_opens_history_and_back_returns_to_the_contact() {
-    Box box;
-    box.addContact("Granny");
-    box.start();
-    box.open();
-    box.tap(290, 25);  // the history icon, top right
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::History);
-    box.swipe(SwipeDirection::Right);
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
-}
-
 void test_contact_screen_left_alone_goes_back_to_the_list() {
     Box box;
     box.addContact("Granny");
@@ -332,7 +328,7 @@ void test_contact_screen_waits_while_playing() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.press(Button::Right);  // play
+    box.tapBubble(0);  // play
     box.wait(Screens::kContactTimeoutMs + 1000);
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
 }
@@ -596,7 +592,7 @@ void test_question_left_unanswered_is_binned_too() {
 
 // ---- Playing on a contact's screen ----
 
-void test_play_button_plays_oldest_unread_and_marks_it_heard_at_the_end() {
+void test_tapping_a_bubble_plays_it_and_marks_it_heard_at_the_end() {
     Box box;
     const uint32_t granny = box.addContact("Granny");
     const uint32_t first = box.addUnread(granny, kNow - 60);
@@ -605,7 +601,7 @@ void test_play_button_plays_oldest_unread_and_marks_it_heard_at_the_end() {
     TEST_ASSERT_TRUE(box.hw.display.shows("2"));  // unread badge, on the list
     box.open();
 
-    box.press(Button::Right);  // play
+    box.tapBubble(0);  // play
     TEST_ASSERT_EQUAL(first, box.screens.playingMessage());
     TEST_ASSERT_EQUAL(2, box.unread(granny));  // not heard until the end
 
@@ -630,8 +626,8 @@ void test_stopping_early_does_not_mark_heard() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.press(Button::Right);  // play
-    box.press(Button::Right);  // stop
+    box.tapBubble(0);  // play
+    box.tapBubble(0);  // stop
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
     box.screens.tick();
     TEST_ASSERT_EQUAL(1, box.unread(granny));
@@ -645,7 +641,7 @@ void test_going_back_to_the_list_stops_playing_without_marking_heard() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.press(Button::Right);  // play
+    box.tapBubble(0);  // play
     TEST_ASSERT_FALSE(box.hw.audio.playing.empty());
     box.tap(20, 20);  // back
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
@@ -653,14 +649,14 @@ void test_going_back_to_the_list_stops_playing_without_marking_heard() {
     TEST_ASSERT_EQUAL(1, box.unread(granny));
 }
 
-void test_with_nothing_unread_plays_newest() {
+void test_tapping_the_newest_bubble_plays_it() {
     Box box;
     const uint32_t granny = box.addContact("Granny");
     box.addMessage(granny, StoredMessage::Direction::Received, StoredMessage::Status::Heard, kNow - 60);
     const uint32_t newest = box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Delivered);
     box.start();
     box.open();
-    box.press(Button::Right);  // play
+    box.tapBubble(1);  // the newest, at the bottom
     TEST_ASSERT_EQUAL(newest, box.screens.playingMessage());
 
     box.finishPlaying();  // a sent message stays as it was
@@ -676,7 +672,7 @@ void test_message_that_will_not_play_is_left_unread() {
     box.start();
     box.open();
     box.hw.audio.canPlay = false;
-    box.press(Button::Right);  // play
+    box.tapBubble(0);  // play
     TEST_ASSERT_EQUAL(0, box.screens.playingMessage());
     box.screens.tick();
     TEST_ASSERT_EQUAL(1, box.unread(granny));
@@ -689,7 +685,7 @@ void test_recording_stops_playback_first() {
     box.addUnread(granny);
     box.start();
     box.open();
-    box.press(Button::Right);  // play
+    box.tapBubble(0);  // play
     box.press(Button::Middle);
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Recording);
@@ -738,97 +734,81 @@ void test_tapping_between_bubbles_does_nothing() {
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
 }
 
-// ---- History ----
+// ---- Scrolling the conversation ----
 
-void test_history_lists_newest_first_and_plays_the_highlighted_message() {
+void test_buttons_scroll_older_and_newer_and_stop_at_the_ends() {
     Box box;
     const uint32_t granny = box.addContact("Granny");
-    const uint32_t older = box.addUnread(granny, kNow - 3600);
-    const uint32_t newer = box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Waiting);
+    for (int i = 0; i < 6; ++i) {
+        box.addMessage(granny, StoredMessage::Direction::Received, StoredMessage::Status::Heard, kNow - 600 * (6 - i));
+    }
     box.start();
     box.open();
-
-    box.screens.openHistory();
-    box.wait(0);  // one loop, so the screen is drawn
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::History);
-    TEST_ASSERT_EQUAL(0, box.screens.historySelection());
-
-    box.press(Button::Middle);
-    TEST_ASSERT_EQUAL(newer, box.screens.playingMessage());
-
-    box.press(Button::Right);  // down to the older one
-    TEST_ASSERT_EQUAL(1, box.screens.historySelection());
-    box.press(Button::Middle);
-    TEST_ASSERT_EQUAL(older, box.screens.playingMessage());
-    box.finishPlaying();
-    TEST_ASSERT_EQUAL(0, box.unread(granny));
-
-    box.press(Button::Right);  // already at the bottom
-    TEST_ASSERT_EQUAL(1, box.screens.historySelection());
+    TEST_ASSERT_EQUAL(0, box.screens.conversationScroll());  // the newest
+    box.press(Button::Right);  // newer: already there
+    TEST_ASSERT_EQUAL(0, box.screens.conversationScroll());
+    for (int i = 0; i < 5; ++i) box.press(Button::Left);  // older, past the oldest
+    TEST_ASSERT_EQUAL(3, box.screens.conversationScroll());  // 6 messages, 3 on screen
+    box.press(Button::Right);
+    TEST_ASSERT_EQUAL(2, box.screens.conversationScroll());
 }
 
-void test_history_tap_plays_that_row_and_back_returns_to_the_contact() {
+void test_arrows_can_be_tapped_and_swipes_scroll_too() {
     Box box;
     const uint32_t granny = box.addContact("Granny");
-    const uint32_t older = box.addUnread(granny, kNow - 3600);
-    box.addUnread(granny, kNow);
+    for (int i = 0; i < 6; ++i) {
+        box.addMessage(granny, StoredMessage::Direction::Received, StoredMessage::Status::Heard, kNow - 600 * (6 - i));
+    }
     box.start();
     box.open();
-    box.screens.openHistory();
-    box.wait(0);  // one loop, so the screen is drawn
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::History);
-
-    box.tap(160, 40 + 40 + 20);  // second row
-    TEST_ASSERT_EQUAL(1, box.screens.historySelection());
-    TEST_ASSERT_EQUAL(older, box.screens.playingMessage());
-
-    box.tap(20, 20);  // back arrow
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
-    TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
+    box.tap(53, 212);  // up arrow: older
+    TEST_ASSERT_EQUAL(1, box.screens.conversationScroll());
+    box.swipe(SwipeDirection::Down);  // pull down: older
+    TEST_ASSERT_EQUAL(2, box.screens.conversationScroll());
+    box.swipe(SwipeDirection::Up);  // newer
+    TEST_ASSERT_EQUAL(1, box.screens.conversationScroll());
+    box.tap(267, 212);  // down arrow: newer
+    TEST_ASSERT_EQUAL(0, box.screens.conversationScroll());
 }
 
-void test_history_scrolls_to_keep_the_selection_in_view() {
-    Box box;
-    const uint32_t granny = box.addContact("Granny");
-    for (int i = 0; i < 8; ++i) box.addUnread(granny, kNow - i);
-    box.start();
-    box.open();
-    box.screens.openHistory();
-    box.wait(0);  // one loop, so the screen is drawn
-    for (int i = 0; i < 6; ++i) box.press(Button::Right);
-    TEST_ASSERT_EQUAL(6, box.screens.historySelection());
-
-    // Row 3 on screen is now message 6 - 5 + 1 + 3 = 5 in the list.
-    box.tap(160, 40 + 3 * 40 + 20);
-    TEST_ASSERT_EQUAL(5, box.screens.historySelection());
-
-    box.swipe(SwipeDirection::Right);
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
-}
-
-void test_history_shows_times_in_the_box_timezone() {
-    Box box;
-    const uint32_t granny = box.addContact("Granny");
-    box.addUnread(granny, kNow);  // 14:32 UTC
-    box.storage.settings.setTimezone("Asia/Tokyo");
-    box.start();
-    box.open();
-    box.screens.openHistory();
-    box.wait(0);  // one loop, so the screen is drawn
-    TEST_ASSERT_TRUE(box.hw.display.shows("1 Nov 23:32"));
-    TEST_ASSERT_TRUE(box.hw.display.shows("0:05"));
-}
-
-void test_empty_history() {
+void test_tapping_the_record_hint_records() {
     Box box;
     box.addContact("Granny");
     box.start();
     box.open();
-    box.screens.openHistory();
-    box.wait(0);  // one loop, so the screen is drawn
-    TEST_ASSERT_TRUE(box.hw.display.shows("No messages yet"));
-    box.press(Button::Middle);  // nothing to play, nothing breaks
-    TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
+    box.tap(160, 212);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Recording);
+}
+
+void test_opens_at_the_oldest_unheard_message() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addMessage(granny, StoredMessage::Direction::Received, StoredMessage::Status::Heard, kNow - 7000);
+    const uint32_t oldestUnheard = box.addUnread(granny, kNow - 6000);
+    for (int i = 0; i < 5; ++i) box.addUnread(granny, kNow - 1000 * (5 - i));
+    box.start();
+    box.open();
+    // 7 messages; the oldest unheard is the second oldest. Scrolled back 3,
+    // the screen shows messages 2 to 4 of 7, with it at the top.
+    TEST_ASSERT_EQUAL(3, box.screens.conversationScroll());
+    box.tapBubble(0);
+    TEST_ASSERT_EQUAL(oldestUnheard, box.screens.playingMessage());
+}
+
+void test_after_sending_the_newest_messages_show() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    for (int i = 0; i < 6; ++i) {
+        box.addMessage(granny, StoredMessage::Direction::Received, StoredMessage::Status::Heard, kNow - 600 * (6 - i));
+    }
+    box.start();
+    box.open();
+    box.press(Button::Left);
+    box.press(Button::Left);
+    box.record(4000);
+    box.press(Button::Middle);  // send
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
+    TEST_ASSERT_EQUAL(0, box.screens.conversationScroll());
 }
 
 // ---- LEDs ----
@@ -857,7 +837,7 @@ void test_leds_pulse_when_something_is_unread_and_go_off_once_heard() {
     box.wait(500);
     TEST_ASSERT_FALSE(box.hw.leds.allShown(Colour{}));
 
-    box.press(Button::Right);  // play
+    box.tapBubble(0);  // play
     box.finishPlaying();
     box.wait(Screens::kFrameMs);
     TEST_ASSERT_TRUE(box.hw.leds.allShown(Colour{}));
@@ -872,14 +852,13 @@ int main(int, char**) {
     RUN_TEST(test_asleep_contact_shows_zzz);
     RUN_TEST(test_list_arrows_and_ring_can_be_tapped);
     RUN_TEST(test_with_two_contacts_the_other_is_only_on_the_right);
-    RUN_TEST(test_swiping_up_no_longer_opens_history);
+    RUN_TEST(test_swiping_up_on_the_list_does_nothing);
     RUN_TEST(test_new_contact_does_not_move_the_child_along);
     RUN_TEST(test_removed_contact_falls_back_to_the_first);
     RUN_TEST(test_input_ignored_while_starting);
     RUN_TEST(test_list_only_moves_and_opens);
     RUN_TEST(test_opening_shows_the_contact_on_screen);
     RUN_TEST(test_back_to_the_list_with_the_arrow_or_a_swipe_not_the_left_button);
-    RUN_TEST(test_history_icon_opens_history_and_back_returns_to_the_contact);
     RUN_TEST(test_contact_screen_left_alone_goes_back_to_the_list);
     RUN_TEST(test_contact_screen_waits_while_playing);
     RUN_TEST(test_removed_contact_screen_goes_back_to_the_list);
@@ -900,20 +879,20 @@ int main(int, char**) {
     RUN_TEST(test_review_left_alone_is_binned);
     RUN_TEST(test_review_timer_restarts_on_input_and_waits_for_playback);
     RUN_TEST(test_question_left_unanswered_is_binned_too);
-    RUN_TEST(test_play_button_plays_oldest_unread_and_marks_it_heard_at_the_end);
+    RUN_TEST(test_tapping_a_bubble_plays_it_and_marks_it_heard_at_the_end);
     RUN_TEST(test_stopping_early_does_not_mark_heard);
     RUN_TEST(test_going_back_to_the_list_stops_playing_without_marking_heard);
-    RUN_TEST(test_with_nothing_unread_plays_newest);
+    RUN_TEST(test_tapping_the_newest_bubble_plays_it);
     RUN_TEST(test_message_that_will_not_play_is_left_unread);
     RUN_TEST(test_recording_stops_playback_first);
     RUN_TEST(test_contact_screen_shows_the_last_three_messages_as_bubbles);
     RUN_TEST(test_tapping_a_bubble_plays_that_message_and_tapping_again_stops_it);
     RUN_TEST(test_tapping_between_bubbles_does_nothing);
-    RUN_TEST(test_history_lists_newest_first_and_plays_the_highlighted_message);
-    RUN_TEST(test_history_tap_plays_that_row_and_back_returns_to_the_contact);
-    RUN_TEST(test_history_scrolls_to_keep_the_selection_in_view);
-    RUN_TEST(test_history_shows_times_in_the_box_timezone);
-    RUN_TEST(test_empty_history);
+    RUN_TEST(test_buttons_scroll_older_and_newer_and_stop_at_the_ends);
+    RUN_TEST(test_arrows_can_be_tapped_and_swipes_scroll_too);
+    RUN_TEST(test_tapping_the_record_hint_records);
+    RUN_TEST(test_opens_at_the_oldest_unheard_message);
+    RUN_TEST(test_after_sending_the_newest_messages_show);
     RUN_TEST(test_leds_follow_the_voice_while_recording);
     RUN_TEST(test_leds_pulse_when_something_is_unread_and_go_off_once_heard);
     return UNITY_END();

@@ -24,6 +24,7 @@ const Colour kBackground{18, 22, 38};
 const Colour kPanel{48, 58, 92};
 const Colour kWhite{255, 255, 255};
 const Colour kGrey{140, 146, 165};
+const Colour kDimGrey{60, 66, 88};
 const Colour kRed{225, 50, 50};
 const Colour kDarkRed{70, 8, 12};
 const Colour kGreen{40, 175, 80};
@@ -75,6 +76,16 @@ void chevron(Display& d, int16_t cx, int16_t cy, int16_t size, bool right, Colou
     thickLine(d, backX, cy - size, tipX, cy, 5, colour);
     thickLine(d, tipX, cy, backX, cy + size, 5, colour);
     d.fillCircle(static_cast<int16_t>(tipX), cy, 2, colour);  // rounds off the point
+}
+
+// The same, pointing up or down, for scrolling the conversation.
+void chevronUpDown(Display& d, int16_t cx, int16_t cy, int16_t size, bool up, Colour colour) {
+    const float half = size / 2.0f;
+    const float tipY = up ? cy - half : cy + half;
+    const float backY = up ? cy + half : cy - half;
+    thickLine(d, cx - size, backY, cx, tipY, 5, colour);
+    thickLine(d, cx, tipY, cx + size, backY, 5, colour);
+    d.fillCircle(cx, static_cast<int16_t>(tipY), 2, colour);
 }
 
 void stopSquare(Display& d, int16_t cx, int16_t cy, int16_t half, Colour colour) {
@@ -154,7 +165,6 @@ void Screens::draw() {
         case Screen::Review: drawReview(); break;
         case Screen::ConfirmRerecord:
         case Screen::ConfirmDelete: drawConfirm(); break;
-        case Screen::History: drawHistory(); break;
     }
     hw_.display.present();
 }
@@ -262,45 +272,52 @@ void Screens::drawContact() {
     Display& d = hw_.display;
     const ContactView* view = current();
     if (view == nullptr) return;
-    const uint64_t now = hw_.clock.millisSinceBoot();
 
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
-    // The bar: back, small photo and name, history.
+    // The bar: back on the left; name and small photo on the right.
     d.fillRect(0, 0, kWidth, kTopIconsBottom, kPanel);
     chevron(d, 20, kBarPhotoY, 10, false, kWhite);
     drawPhoto(view->contact, kBarPhotoX, kBarPhotoY, kBarPhotoRadius, view->asleep);
-    const int16_t nameX = kBarPhotoX + kBarPhotoRadius + 10;
+    const int16_t nameX =
+        static_cast<int16_t>(kBarPhotoX - kBarPhotoRadius - 10 - d.textWidth(view->contact.name, 2));
     d.drawText(nameX, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), view->contact.name, kWhite, 2);
-    if (view->asleep) {
-        const int16_t zx = static_cast<int16_t>(nameX + d.textWidth(view->contact.name, 2) + 8);
+    if (view->asleep) {  // zzZ just before the name
+        const int16_t zx = static_cast<int16_t>(nameX - 44);
         d.drawText(zx, static_cast<int16_t>(kBarPhotoY - 2), "z", kWhite, 1);
         d.drawText(static_cast<int16_t>(zx + 7), static_cast<int16_t>(kBarPhotoY - 10), "z", kWhite, 2);
         d.drawText(static_cast<int16_t>(zx + 19), static_cast<int16_t>(kBarPhotoY - 20), "Z", kWhite, 3);
     }
-    for (int i = 0; i < 3; ++i) {
-        d.fillRect(274, static_cast<int16_t>(12 + i * 10), 6, 6, kWhite);
-        d.fillRect(284, static_cast<int16_t>(12 + i * 10), 22, 6, kWhite);
-    }
 
-    // The last few voice notes, oldest at the top, newest just above the buttons.
+    // A window of voice notes, oldest at the top, scrolled back scroll_ from the
+    // newest. With fewer than fit, they sit at the bottom, by the record
+    // button, like a chat.
     bubbles_.clear();
     const auto messages = storage_.messages.messages(view->contact.number);  // oldest first
+    if (scroll_ > maxScroll()) scroll_ = maxScroll();  // messages were cleared out
     const size_t shown = messages.size() < kBubblesShown ? messages.size() : kBubblesShown;
-    // Fewer than fit: they sit at the bottom, by the record button, like a chat.
+    const size_t first = messages.size() - shown - scroll_;
     int16_t top = static_cast<int16_t>(kBubblesTop + (kBubblesShown - shown) * (kBubbleHeight + kBubbleGap));
-    for (size_t i = messages.size() - shown; i < messages.size(); ++i) {
+    for (size_t i = first; i < first + shown; ++i) {
         drawBubble(messages[i], top);
         top = static_cast<int16_t>(top + kBubbleHeight + kBubbleGap);
     }
 
-    // What the buttons do: record, and play (pulsing when there's something unread).
+    // What the buttons do: older (up), record, newer (down). An arrow is grey
+    // when there's nothing more that way.
+    const bool canGoOlder = scroll_ < maxScroll();
+    const bool canGoNewer = scroll_ > 0;
+    chevronUpDown(d, kButtonX[0], kButtonHintY, 12, true, canGoOlder ? kWhite : kDimGrey);
     recordIcon(d, kButtonX[1], kButtonHintY, 16);
-    if (view->hasMessages) {
-        const bool pulse = view->unread > 0 && playing_ == Playing::Nothing && (now / 300) % 2 == 1;
-        playTriangle(d, kButtonX[2], kButtonHintY, pulse ? 15 : 12, true, view->unread > 0 ? kWhite : kGrey);
+    chevronUpDown(d, kButtonX[2], kButtonHintY, 12, false, canGoNewer ? kWhite : kDimGrey);
+
+    // Newer unheard messages below the window: a red dot on the down arrow.
+    bool unreadBelow = false;
+    for (size_t i = first + shown; i < messages.size(); ++i) {
+        unreadBelow = unreadBelow || messages[i].status == StoredMessage::Status::Unread;
     }
+    if (unreadBelow) d.fillCircle(static_cast<int16_t>(kButtonX[2] + 16), static_cast<int16_t>(kButtonHintY - 12), 6, kRed);
 }
 
 // One voice note as a bubble: received ones on the left in grey, the child's on
@@ -438,55 +455,5 @@ void Screens::drawConfirm() {
     tickMark(d, kButtonX[2], 190, 16, kWhite);
 }
 
-void Screens::drawHistory() {
-    Display& d = hw_.display;
-    d.clear();
-    d.fillRect(0, 0, kWidth, kHeight, kBackground);
-
-    // Header: back arrow and who this is with.
-    playTriangle(d, 24, kHistoryHeader / 2, 10, false, kWhite);
-    d.fillRect(30, kHistoryHeader / 2 - 4, 20, 8, kWhite);
-    if (const ContactView* view = current()) {
-        d.drawText(kBackRight, static_cast<int16_t>((kHistoryHeader - d.textHeight(2)) / 2), view->contact.name, kWhite, 2);
-    }
-    d.fillRect(0, kHistoryHeader - 1, kWidth, 1, kPanel);
-
-    if (history_.empty()) {
-        centredText(d, kWidth / 2, 120, "No messages yet", kGrey, 2);
-        return;
-    }
-
-    for (size_t row = 0; row < kHistoryRowsShown && historyTop_ + row < history_.size(); ++row) {
-        const size_t index = historyTop_ + row;
-        const StoredMessage& m = history_[index];
-        const int16_t top = static_cast<int16_t>(kHistoryHeader + row * kHistoryRow);
-        const int16_t middle = static_cast<int16_t>(top + kHistoryRow / 2);
-        if (index == historySelected_) d.fillRect(0, top, kWidth, kHistoryRow, kPanel);
-
-        // Received messages point in from the left, sent ones point out to the right.
-        const bool received = m.direction == StoredMessage::Direction::Received;
-        d.fillCircle(24, middle, 14, received ? kBlue : kGreen);
-        if (playing_ == Playing::Message && playingMessage_ == m.id) {
-            stopSquare(d, 24, middle, 5, kWhite);
-        } else {
-            playTriangle(d, received ? 22 : 26, middle, 6, !received, kWhite);
-        }
-        if (m.status == StoredMessage::Status::Unread) d.fillCircle(38, top + 8, 5, kRed);
-        if (m.status == StoredMessage::Status::Waiting) d.fillCircle(38, top + 8, 5, kYellow);
-
-        const int16_t textY = static_cast<int16_t>(middle - d.textHeight(2) / 2);
-        d.drawText(48, textY, messageTimeText(m.time), kWhite, 2);
-        const std::string length = minutesSeconds(m.durationMs);
-        d.drawText(static_cast<int16_t>(kWidth - 8 - d.textWidth(length, 2)), textY, length, kGrey, 2);
-    }
-
-    // Scroll position, when there's more than fits.
-    if (history_.size() > kHistoryRowsShown) {
-        const int16_t track = kHeight - kHistoryHeader;
-        const int16_t thumb = static_cast<int16_t>(track * kHistoryRowsShown / history_.size());
-        const int16_t at = static_cast<int16_t>(kHistoryHeader + track * historyTop_ / history_.size());
-        d.fillRect(kWidth - 3, at, 3, thumb, kGrey);
-    }
-}
 
 }  // namespace fvb

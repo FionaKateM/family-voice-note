@@ -29,14 +29,13 @@ constexpr int16_t kSidePhotoRadius = 34;
 constexpr int16_t kSidePhotoLeftX = 38;
 constexpr int16_t kSidePhotoRightX = 282;
 
-// A contact's screen, laid out like a chat. A bar along the top: back arrow,
-// a small photo and their name, history (a little list) on the right. Under
-// it, the last few voice notes as bubbles: theirs on the left, the child's on
-// the right, oldest at the top.
+// A contact's screen, laid out like a chat. A bar along the top: back arrow
+// on the left, their name and a small photo on the right. Under it, voice
+// notes as bubbles: theirs on the left, the child's on the right, oldest at
+// the top. Up and down arrows at the bottom scroll, either side of record.
 constexpr int16_t kTopIconsBottom = 48;   // the bar, and the tap areas in it
 constexpr int16_t kBackIconRight = 44;
-constexpr int16_t kHistoryIconLeft = 264;
-constexpr int16_t kBarPhotoX = 62;
+constexpr int16_t kBarPhotoX = 292;
 constexpr int16_t kBarPhotoY = 24;
 constexpr int16_t kBarPhotoRadius = 18;
 constexpr int16_t kBubblesTop = 56;
@@ -55,10 +54,6 @@ constexpr int16_t kRerecordBottom = 90;
 // Confirm: bottom half, left is no, right is yes.
 constexpr int16_t kConfirmAnswersTop = 140;
 
-// History
-constexpr int16_t kHistoryHeader = 40;
-constexpr int16_t kHistoryRow = 40;
-constexpr int16_t kBackRight = 70;  // tap area: the header's left end
 
 inline bool insideCircle(int16_t x, int16_t y, int16_t cx, int16_t cy, int16_t r) {
     const int32_t dx = x - cx;

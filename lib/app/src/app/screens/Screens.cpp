@@ -64,10 +64,7 @@ void Screens::tick() {
         dirty_ = true;
     }
 
-    // The play button pulses on a contact's screen when they have unread messages.
-    const ContactView* shown = current();
-    const bool pulsing = screen_ == Screen::Contact && shown != nullptr && shown->unread > 0;
-    const bool moving = screen_ == Screen::Recording || playing_ != Playing::Nothing || pulsing;
+    const bool moving = screen_ == Screen::Recording || playing_ != Playing::Nothing;
     if (now - lastFrame_ >= kFrameMs) {
         lastFrame_ = now;
         if (screen_ == Screen::Recording) {
@@ -110,9 +107,6 @@ void Screens::handle(const InputEvent& event) {
         case Screen::ConfirmDelete:
             handleConfirm(event);
             break;
-        case Screen::History:
-            handleHistory(event);
-            break;
     }
 }
 
@@ -133,7 +127,7 @@ void Screens::goHome() {
     show(contacts_.empty() ? Screen::NoContacts : Screen::Home);
 }
 
-// Back to the current contact's screen, after recording, review or history.
+// Back to the current contact's screen, after recording or review.
 // If they've been removed in the meantime, back to the list instead.
 void Screens::goToContact() {
     const uint32_t before = currentNumber_;
@@ -142,6 +136,7 @@ void Screens::goToContact() {
         goHome();
         return;
     }
+    scroll_ = 0;  // the newest, so a message just sent is in view
     show(Screen::Contact);
 }
 
@@ -208,7 +203,7 @@ void Screens::handleHome(const InputEvent& event) {
         case InputEvent::Type::ButtonPress:
             if (event.button == Button::Left) moveContact(-1);
             if (event.button == Button::Right) moveContact(1);
-            if (event.button == Button::Middle && current() != nullptr) show(Screen::Contact);
+            if (event.button == Button::Middle) openContact();
             break;
         case InputEvent::Type::Swipe:
             if (event.swipe == SwipeDirection::Left) moveContact(1);
@@ -217,7 +212,7 @@ void Screens::handleHome(const InputEvent& event) {
         case InputEvent::Type::Tap:
             if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius) ||
                 insideCircle(event.x, event.y, kButtonX[1], kButtonHintY, kHintTapRadius)) {
-                show(Screen::Contact);
+                openContact();
             } else if (contacts_.size() > 1 &&
                        insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) {
                 moveContact(-1);
@@ -242,18 +237,25 @@ void Screens::handleHome(const InputEvent& event) {
 void Screens::handleContact(const InputEvent& event) {
     switch (event.type) {
         case InputEvent::Type::ButtonPress:
-            // The left button is free for now: back is the arrow, top left.
+            if (event.button == Button::Left) scrollConversation(1);    // older
             if (event.button == Button::Middle) startRecording();
-            if (event.button == Button::Right) playForContact();
+            if (event.button == Button::Right) scrollConversation(-1);  // newer
             break;
         case InputEvent::Type::Swipe:
             if (event.swipe == SwipeDirection::Right) goHome();
+            // Like a phone: pulling the conversation down shows what's above it.
+            if (event.swipe == SwipeDirection::Down) scrollConversation(1);
+            if (event.swipe == SwipeDirection::Up) scrollConversation(-1);
             break;
         case InputEvent::Type::Tap:
             if (event.x < kBackIconRight && event.y < kTopIconsBottom) {
                 goHome();
-            } else if (event.x >= kHistoryIconLeft && event.y < kTopIconsBottom) {
-                openHistory();
+            } else if (insideCircle(event.x, event.y, kButtonX[0], kButtonHintY, kHintTapRadius)) {
+                scrollConversation(1);
+            } else if (insideCircle(event.x, event.y, kButtonX[2], kButtonHintY, kHintTapRadius)) {
+                scrollConversation(-1);
+            } else if (insideCircle(event.x, event.y, kButtonX[1], kButtonHintY, kHintTapRadius)) {
+                startRecording();
             } else {
                 // A bubble: play that voice note, or stop it if it's the one playing.
                 for (const BubbleArea& b : bubbles_) {
@@ -274,32 +276,37 @@ void Screens::handleContact(const InputEvent& event) {
     }
 }
 
-void Screens::playForContact() {
-    const ContactView* view = current();
-    if (view == nullptr) return;
-    if (playing_ != Playing::Nothing) {
-        stopPlaying();
-        return;
-    }
-    const auto messages = storage_.messages.messages(view->contact.number);  // oldest first
-    if (messages.empty()) return;
-
-    // Oldest unread first, so nothing is skipped. Otherwise the newest.
-    auto it = std::find_if(messages.begin(), messages.end(),
-                           [](const StoredMessage& m) { return m.status == StoredMessage::Status::Unread; });
-    playMessage(view->contact.number, it != messages.end() ? *it : messages.back());
+// How far back the conversation is scrolled: 0 shows the newest messages, and
+// each step shows one older. It stops at the oldest.
+size_t Screens::maxScroll() const {
+    const size_t count = storage_.messages.messages(currentNumber_).size();
+    return count > kBubblesShown ? count - kBubblesShown : 0;
 }
 
-// History, from a contact's screen. Its look is still being designed: the list
-// of times is a placeholder that a child can't read.
-void Screens::openHistory() {
-    if (screen_ != Screen::Contact) return;
+void Screens::scrollConversation(int step) {
+    const size_t most = maxScroll();
+    if (step > 0) scroll_ = scroll_ + 1 > most ? most : scroll_ + 1;
+    if (step < 0) scroll_ = scroll_ > 0 ? scroll_ - 1 : 0;
+    dirty_ = true;
+}
+
+// Opening a contact starts with their oldest unheard message at the top, so
+// nothing unheard is off the screen. With nothing unheard, the newest messages.
+void Screens::openContact() {
+    if (current() == nullptr) return;
     stopPlaying();
-    historySelected_ = 0;
-    historyTop_ = 0;
-    loadHistory();
-    show(Screen::History);
+    scroll_ = 0;
+    const auto messages = storage_.messages.messages(currentNumber_);  // oldest first
+    for (size_t i = 0; i < messages.size(); ++i) {
+        if (messages[i].status != StoredMessage::Status::Unread) continue;
+        const size_t fromEnd = messages.size() - i;  // 1 for the newest
+        scroll_ = fromEnd > kBubblesShown ? fromEnd - kBubblesShown : 0;
+        break;
+    }
+    show(Screen::Contact);
 }
+
+
 
 // ---------------------------------------------------------------------------
 // Recording and review
@@ -416,69 +423,8 @@ void Screens::handleConfirm(const InputEvent& event) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// History
-// ---------------------------------------------------------------------------
 
-void Screens::handleHistory(const InputEvent& event) {
-    switch (event.type) {
-        case InputEvent::Type::ButtonPress:
-            if (event.button == Button::Left) moveHistorySelection(-1);
-            if (event.button == Button::Right) moveHistorySelection(1);
-            if (event.button == Button::Middle) playHistorySelection();
-            break;
-        case InputEvent::Type::Swipe:
-            if (event.swipe == SwipeDirection::Right) {
-                stopPlaying();
-                goToContact();
-            }
-            if (event.swipe == SwipeDirection::Up) moveHistorySelection(static_cast<int>(kHistoryRowsShown) - 1);
-            if (event.swipe == SwipeDirection::Down) moveHistorySelection(-static_cast<int>(kHistoryRowsShown) + 1);
-            break;
-        case InputEvent::Type::Tap:
-            if (event.y < kHistoryHeader) {
-                if (event.x < kBackRight) {
-                    stopPlaying();
-                    goToContact();
-                }
-            } else {
-                const size_t row = historyTop_ + static_cast<size_t>((event.y - kHistoryHeader) / kHistoryRow);
-                if (row < history_.size()) {
-                    historySelected_ = row;
-                    playHistorySelection();
-                }
-            }
-            break;
-    }
-}
 
-void Screens::loadHistory() {
-    history_ = storage_.messages.messages(currentNumber_);
-    std::reverse(history_.begin(), history_.end());  // newest first
-    if (historySelected_ >= history_.size()) historySelected_ = history_.empty() ? 0 : history_.size() - 1;
-    dirty_ = true;
-}
-
-void Screens::moveHistorySelection(int step) {
-    if (history_.empty()) return;
-    const int last = static_cast<int>(history_.size()) - 1;
-    const int selected = std::max(0, std::min(last, static_cast<int>(historySelected_) + step));
-    historySelected_ = static_cast<size_t>(selected);
-    if (historySelected_ < historyTop_) historyTop_ = historySelected_;
-    if (historySelected_ >= historyTop_ + kHistoryRowsShown) historyTop_ = historySelected_ - kHistoryRowsShown + 1;
-    dirty_ = true;
-}
-
-void Screens::playHistorySelection() {
-    if (historySelected_ >= history_.size()) return;
-    const StoredMessage& message = history_[historySelected_];
-    if (playing_ == Playing::Message && playingMessage_ == message.id) {
-        stopPlaying();
-        return;
-    }
-    stopPlaying();
-    playMessage(currentNumber_, message);
-}
 
 // ---------------------------------------------------------------------------
 // Playing
@@ -531,7 +477,6 @@ void Screens::checkPlaybackEnded() {
         storage_.markHeard(playingContact_, playingMessage_);  // also queues the 👀 in Telegram
         hw_.log.info("Message " + std::to_string(playingMessage_) + " heard");
         reloadContacts();
-        if (screen_ == Screen::History) loadHistory();
     }
 }
 
