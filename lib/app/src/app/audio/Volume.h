@@ -35,8 +35,9 @@ namespace volume {
 //
 // Target: no more than 80 to 85 dBA at 0.5 m (requirements section 4).
 // Measured 29 Nov 2026 on the first Core2 (v1.0), with a phone app: 68 dBA at
-// -6 dB. So the speaker flat out (0) should be about 74 dBA, under the target,
-// and the cap is set to 0. Measure again at 0 to confirm, and on each new box.
+// -6 dB and 71.8 dBA at 0 dB. So even flat out the speaker is under the target,
+// and the cap is 0. (Less than the 6 dB more expected: the speaker is near its
+// limit.) Measure each new box: if one is over 85 dBA, lower this.
 constexpr int kHearingSafetyCapDb = 0;
 // ===========================================================================
 
