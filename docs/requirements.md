@@ -28,8 +28,9 @@
 
 ### Contacts
 
-- One contact on screen at a time, with their photo. Move between them by swiping or with the buttons.
-- **Unread messages:** a badge on that contact's photo, and the LEDs pulse. When on a contact with unread messages, make it obvious how to play them.
+- **The contacts list (home screen):** the current contact big in the middle with their photo, and the previous and next contacts smaller either side so the child can see where swiping goes. The list wraps round. Move by swiping, tapping a side contact, or with the left and right buttons. Tap the middle contact (or the middle button) to open them. Nothing plays or records from the list. (Decided on the device in ticket 2.5.)
+- **A contact's screen:** their photo in the same place, with play, record, history and a way back to the list. Recording, review and history all come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
+- **Unread messages:** a badge on that contact's photo (a count on the middle one, a red dot on the side ones), and the LEDs pulse. On a contact's screen with unread messages, the play button pulses.
 - **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo shows they're asleep. The child can still send to them. It's up to the contact to silence their phone.
 
 ### Recording
@@ -42,14 +43,14 @@
 
 - Listen back, send, re-record, delete.
 - Re-record and delete need a confirmation that works without reading. Both move the recording to the bin rather than deleting it.
-- Send saves the recording to the outbox and goes straight back to the home screen. Sending happens in the background.
+- Send saves the recording to the outbox and goes straight back to the contact's screen. Sending happens in the background.
 - Once sent, the child can't delete a message.
-- If review is left alone for 2 minutes (nothing pressed, nothing playing), the recording goes to the bin and the box returns to the home screen. A parent can still get it back with `/trash getlast`. (Decided in ticket 1.11; tune on the device.)
+- If review is left alone for 2 minutes (nothing pressed, nothing playing), the recording goes to the bin and the box returns to the contact's screen. A parent can still get it back with `/trash getlast`. (Decided in ticket 1.11; tune on the device.)
 
 ### Listening
 
 - Play the current contact's oldest unread message, so none get skipped. If everything has been heard, play their latest message. (Changed in ticket 1.11 from "the latest message", which would skip earlier unread ones.)
-- History: a scrollable list of past messages with that contact, sent and received, tap to play.
+- History: past messages with that contact, sent and received, tap to play. Opened from the contact's screen. The current list of times is a placeholder: a child can't read it, so its design is still to do.
 - When the child plays a received message to the end, the sender gets a reaction on their message in Telegram (👀). Telegram only allows reactions from a fixed list of emoji; 👀 is on it (confirmed in ticket 1.3).
   - Only the first time a message is heard. If the box is offline, the 👀 waits and goes when it's back. If Telegram turns it down (for example the sender deleted their message), it's dropped. (Ticket 1.7.)
 
