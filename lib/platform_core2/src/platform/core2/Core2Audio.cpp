@@ -9,7 +9,10 @@
 #include <cstring>
 
 #include "app/audio/AlertSounds.h"
+#include "app/audio/Leveller.h"
 #include "app/audio/OggOpus.h"
+#include "app/audio/TestSound.h"
+#include "app/audio/Volume.h"
 #include "opus.h"
 #include "platform/core2/Core2Hardware.h"
 #include "platform/core2/Mp3Encoder.h"
@@ -25,9 +28,10 @@ namespace {
 // The speaker mixes up to 8 channels, each with its own volume, under one main
 // volume. Voice notes (and the volume screen's beep) use one channel at the
 // voice volume, alert sounds another at the alert volume, so an alert never
-// changes a voice note's volume or the other way round. The main volume stays
-// at kMaxSpeakerVolume, the hearing safety cap, and applies to both.
-// Loudness goes with (main volume x channel volume) squared.
+// changes a voice note's volume or the other way round. The main volume is the
+// hearing safety cap (volume::mainVolume(), from kHearingSafetyCapDb in
+// app/audio/Volume.h) and applies to both. Loudness goes with
+// (main volume x channel volume) squared.
 constexpr uint8_t kChannel = 0;
 constexpr uint8_t kAlertChannel = 1;
 constexpr uint32_t kAlertRate = 24000;
@@ -57,12 +61,6 @@ constexpr BaseType_t kAudioCore = 0;
 constexpr uint8_t kM5TaskPriority = 3;
 constexpr uint8_t kM5TaskCore = 1;
 constexpr size_t kDmaBuffers = 16;  // about 85 ms of sound queued for the speaker
-
-// The highest speaker volume the box uses (the main volume, never changed),
-// and a fixed boost for voice notes, which are recorded quietly. Placeholders
-// until ticket 2.6 measures loudness and sets the hearing safety cap properly.
-constexpr uint8_t kMaxSpeakerVolume = 255;
-constexpr int32_t kPlaybackGain = 2;
 
 void* bigAlloc(size_t bytes) {
     void* p = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -108,13 +106,7 @@ public:
         while (count > 0) {
             const size_t room = kPlayBufferSamples - fill_;
             const size_t n = count < room ? count : room;
-            int16_t* to = buffers_[index_] + fill_;
-            for (size_t i = 0; i < n; ++i) {
-                int32_t v = pcm[i] * kPlaybackGain;
-                if (v > 32767) v = 32767;  // clip rather than wrap round
-                if (v < -32768) v = -32768;
-                to[i] = static_cast<int16_t>(v);
-            }
+            std::memcpy(buffers_[index_] + fill_, pcm, n * sizeof(int16_t));
             fill_ += n;
             pcm += n;
             count -= n;
@@ -167,9 +159,11 @@ bool Core2Audio::begin() {
     M5.Mic.config(mic);
 
     const bool ok = M5.Speaker.begin();
-    M5.Speaker.setVolume(kMaxSpeakerVolume);
-    setVolume(volume_);
+    M5.Speaker.setVolume(volume::mainVolume());
     if (!ok) log_.error("Speaker didn't start");
+    log_.info("Hearing safety cap: " + std::to_string(volume::kHearingSafetyCapDb) +
+              " dB (speaker main volume " + std::to_string(volume::mainVolume()) +
+              " of 255). Set in lib/app/src/app/audio/Volume.h");
 
     // Alert sounds are made once and kept, because the speaker plays straight
     // from them.
@@ -188,23 +182,29 @@ bool Core2Audio::begin() {
     return ok;
 }
 
-void Core2Audio::setVolume(uint8_t percent) {
-    volume_ = percent > 100 ? 100 : percent;
-    M5.Speaker.setChannelVolume(kChannel, static_cast<uint8_t>(volume_ * 255 / 100));
+// Only remembered here. It's given to the speaker when the next voice note (or
+// beep) starts, so a voice note already playing keeps its volume.
+void Core2Audio::setVolume(uint8_t percent) { volume_ = volume::voice(percent); }
+
+// Starts the speaker if recording turned it off, and puts the hearing safety
+// cap back every time, whatever anything else has done to it.
+void Core2Audio::startSpeaker() {
+    if (!M5.Speaker.isEnabled() || !M5.Speaker.isRunning()) M5.Speaker.begin();
+    M5.Speaker.setVolume(volume::mainVolume());
 }
 
 void Core2Audio::playSound(Sound sound, uint8_t volumePercent) {
     const size_t i = static_cast<size_t>(sound);
     if (recording_.load() || volumePercent == 0 || i >= kAlertSoundCount || alertSounds_[i] == nullptr) return;
-    if (volumePercent > 100) volumePercent = 100;
-    if (!M5.Speaker.isEnabled() || !M5.Speaker.isRunning()) M5.Speaker.begin();
-    M5.Speaker.setChannelVolume(kAlertChannel, static_cast<uint8_t>(volumePercent * 255 / 100));
+    startSpeaker();
+    M5.Speaker.setChannelVolume(kAlertChannel, volume::channelVolume(volume::alert(volumePercent)));
     M5.Speaker.playRaw(alertSounds_[i], alertLengths_[i], kAlertRate, false, 1, kAlertChannel, true);
 }
 
 void Core2Audio::beep(uint16_t hz, uint32_t ms) {
     if (recording_.load() || playing_.load()) return;
-    if (!M5.Speaker.isEnabled() || !M5.Speaker.isRunning()) M5.Speaker.begin();
+    startSpeaker();
+    M5.Speaker.setChannelVolume(kChannel, volume::channelVolume(volume_.load()));
     M5.Speaker.tone(hz, ms, kChannel);
 }
 
@@ -267,7 +267,22 @@ bool Core2Audio::play(const std::string& path) {
         }
     }
 
-    if (!M5.Speaker.isEnabled() || !M5.Speaker.isRunning()) M5.Speaker.begin();
+    return startPlaybackTask(format, volume_.load());
+}
+
+bool Core2Audio::playTestSound() {
+    if (recording_.load()) return false;
+    stopPlayback();
+    log_.info("Test sound: " + std::to_string(audio::kTestSoundSeconds) +
+              " seconds at 100% voice volume, levelled like a voice note, under the hearing safety cap of " +
+              std::to_string(volume::kHearingSafetyCapDb) + " dB");
+    return startPlaybackTask(Format::TestSound, volume::kMaxVoice);
+}
+
+// The voice volume is set here, as it starts, and not again until the next one.
+bool Core2Audio::startPlaybackTask(Format format, uint8_t channelPercent) {
+    startSpeaker();
+    M5.Speaker.setChannelVolume(kChannel, volume::channelVolume(channelPercent));
     format_ = format;
     stopRequested_ = false;
     playing_ = true;
@@ -293,8 +308,32 @@ void Core2Audio::stopPlayback() {
 void Core2Audio::runPlayback() {
     SpeakerFeed feed;
     uint64_t busyMicros = 0;
+    uint64_t levelMicros = 0;
+    uint32_t rate = format_ == Format::Mp3 ? kRecordRate : kOpusRate;
+    audio::Leveller leveller(rate, audio::voiceNoteLevelling());
+    // Levels decoded sound, then hands it to the speaker.
+    auto send = [&](int16_t* pcm, size_t count) {
+        const uint32_t start = micros();
+        leveller.process(pcm, count);
+        const uint32_t took = micros() - start;
+        levelMicros += took;
+        busyMicros += took;
+        feed.push(pcm, count);
+    };
+
     if (!feed.ok()) {
         setError("not enough memory to play");
+    } else if (format_ == Format::TestSound) {
+        audio::TestSound sound(kOpusRate);
+        auto* pcm = static_cast<int16_t*>(malloc(kOpusMaxFrame * sizeof(int16_t)));
+        if (pcm == nullptr) {
+            setError("not enough memory to play");
+        } else {
+            feed.setRate(kOpusRate);
+            size_t n;
+            while (!stopRequested_.load() && (n = sound.fill(pcm, kOpusMaxFrame)) > 0) send(pcm, n);
+        }
+        free(pcm);
     } else if (format_ == Format::Opus) {
         audio::OggOpusReader reader(file_, fileSize_);
         int err = 0;
@@ -318,7 +357,7 @@ void Core2Audio::runPlayback() {
                     from = skip < static_cast<size_t>(n) ? skip : n;
                     skip -= from;
                 }
-                feed.push(pcm + from, n - from);
+                send(pcm + from, n - from);
             }
         }
         free(pcm);
@@ -343,12 +382,14 @@ void Core2Audio::runPlayback() {
                 if (n <= 0) continue;
                 if (!rateSet) {
                     feed.setRate(info.hz);
+                    rate = info.hz;
+                    leveller = audio::Leveller(rate, audio::voiceNoteLevelling());
                     rateSet = true;
                 }
                 if (info.channels == 2) {  // mix down to mono
                     for (int i = 0; i < n; ++i) pcm[i] = static_cast<int16_t>((pcm[2 * i] + pcm[2 * i + 1]) / 2);
                 }
-                feed.push(pcm, n);
+                send(pcm, n);
             }
         }
         free(pcm);
@@ -358,8 +399,11 @@ void Core2Audio::runPlayback() {
     feed.drain(stopRequested_);
     if (stopRequested_.load()) M5.Speaker.stop(kChannel);
 
-    const uint64_t seconds100 = feed.samples() * 100 / (format_ == Format::Opus ? kOpusRate : kRecordRate);
-    if (seconds100 > 0) stats_.decodeMsPerSecond = static_cast<uint32_t>(busyMicros / 10 / seconds100);
+    const uint64_t seconds100 = feed.samples() * 100 / rate;
+    if (seconds100 > 0) {
+        stats_.decodeMsPerSecond = static_cast<uint32_t>(busyMicros / 10 / seconds100);
+        stats_.levelMsPerSecond = static_cast<uint32_t>(levelMicros / 10 / seconds100);
+    }
     stats_.underruns = feed.underruns();
 
     free(file_);
@@ -379,7 +423,7 @@ bool Core2Audio::startRecording(const std::string& path) {
     M5.Speaker.end();
     if (!M5.Mic.begin()) {
         setError("mic didn't start");
-        M5.Speaker.begin();
+        startSpeaker();
         return false;
     }
 
@@ -395,7 +439,7 @@ bool Core2Audio::startRecording(const std::string& path) {
         taskRunning_ = false;
         recording_ = false;
         M5.Mic.end();
-        M5.Speaker.begin();
+        startSpeaker();
         setError("couldn't start recording (not enough memory for the task)");
         return false;
     }
@@ -409,8 +453,7 @@ uint32_t Core2Audio::stopRecording() {
     recording_ = false;
     level_ = 0;
     M5.Mic.end();
-    M5.Speaker.begin();
-    setVolume(volume_);
+    startSpeaker();
     if (!recordOk_.load()) return 0;
     return static_cast<uint32_t>(static_cast<uint64_t>(recordedSamples_.load()) * 1000 / kRecordRate);
 }
@@ -422,7 +465,9 @@ void Core2Audio::runRecording() {
     size_t outFill = 0;
     bool fileOk = false;
     uint64_t busyMicros = 0;
+    uint64_t levelMicros = 0;
     uint32_t encodedSamples = 0;
+    audio::Leveller leveller(kRecordRate, audio::recordingLevelling());
 
     size_t chunkSamples = 0;
     if (encoder.begin(kRecordRate, kRecordKbps)) {
@@ -461,6 +506,12 @@ void Core2Audio::runRecording() {
         for (size_t i = 0; i < chunkSamples; ++i) sum += static_cast<uint32_t>(std::abs(samples[i]));
         const uint32_t average = static_cast<uint32_t>(sum / chunkSamples);
         level_ = static_cast<uint8_t>(average >= 4000 ? 100 : average * 100 / 4000);
+
+        // Levelled after the LEDs' loudness is taken, so the LEDs still follow
+        // how loudly the child is really talking.
+        const uint32_t levelStart = micros();
+        leveller.process(samples, chunkSamples);
+        levelMicros += micros() - levelStart;
 
         const uint32_t start = micros();
         const int pass = encoder.samplesPerPass();
@@ -506,7 +557,9 @@ void Core2Audio::runRecording() {
     }
 
     if (encodedSamples > 0) {
-        stats_.encodeMsPerSecond = static_cast<uint32_t>(busyMicros / 10 / (static_cast<uint64_t>(encodedSamples) * 100 / kRecordRate + 1));
+        const uint64_t seconds100 = static_cast<uint64_t>(encodedSamples) * 100 / kRecordRate + 1;
+        stats_.encodeMsPerSecond = static_cast<uint32_t>(busyMicros / 10 / seconds100);
+        stats_.recordLevelMsPerSecond = static_cast<uint32_t>(levelMicros / 10 / seconds100);
     }
     encoder.end();
     for (auto& c : chunks) free(c);

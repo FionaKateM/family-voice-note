@@ -40,17 +40,22 @@ Goal: a working box on a laptop that talks to real Telegram. Everything except t
 
 Goal: everything from Stage 1 running on the Core2, the audio proven, and an interface Fiona is happy with.
 
-**2.1 Bring-up.** M5Unified, screen, touch, buttons, LEDs, SD card and Wi-Fi all working. `/status` reports which Core2 hardware revision it is. Done as a hardware check build (`pio run -e core2-check -t upload`) that shows each part working on screen. `/status` gained a Device line, which shows on the device once Telegram runs there (ticket 2.3).
+**2.1 Bring-up.** Done and merged. M5Unified, screen, touch, buttons, LEDs, SD card and Wi-Fi all working. `/status` reports which Core2 hardware revision it is. Done as a hardware check build (`pio run -e core2-check -t upload`) that shows each part working on screen. `/status` gained a Device line, which shows on the device once Telegram runs there (ticket 2.3).
 
-**2.2 Audio test (do this before anything else in Stage 2).** Done 29 Nov: passed. Play a real Telegram voice note, then record an MP3 and send it, with the screen running at the same time. Report on sound quality, memory and processor load. This is a go/no-go point.
+**2.2 Audio test (do this before anything else in Stage 2).** Done 29 Nov and merged: passed. Play a real Telegram voice note, then record an MP3 and send it, with the screen running at the same time. Report on sound quality, memory and processor load. This is a go/no-go point.
 
-**2.3 Move the Stage 1 code onto the device.** Done 29 Nov. Task and core setup, and locking for the shared screen and SD card bus.
+**2.3 Move the Stage 1 code onto the device.** Done 29 Nov and merged. Task and core setup, and locking for the shared screen and SD card bus.
 
-**2.4 Wi-Fi setup.** Remembering several networks, the setup hotspot with its password on screen, and the setup problem screens.
+**2.4 Wi-Fi setup.** Remembering several networks, the setup hotspot with its password on screen, and the setup problem screens. Also pick up the commit "Hardware check: accept pasted setup at any time, so Wi-Fi can be changed" (a960697) from the `ticket-2.1-bring-up` branch, which never reached main. It will clash a little with ticket 2.6's `loud` and `stop` commands in the hardware check (`src/core2_check.cpp`): once pasting works at any time, keep those two words working as commands when nothing has been pasted yet.
 
-**2.5 Real screens.** Includes an admin setting to turn swipes off (requirements section 12), built once the screens are settled. Built from what Fiona decides in testing: home, recording, review, history, unread, asleep, quiet hours, low battery and offline.
+**2.5 Real screens.** Built from what Fiona decides in testing: home, recording, review, history, unread, asleep, quiet hours, low battery and offline. The screens are merged (pull request 20), and so is the start-up screen showing the child's name, "<name>'s voice box" and the version (pull request 22). Left to do: the admin setting to turn swipes off (requirements section 12).
 
-**2.6 Audio polish.** Volume levels, levelling of quiet and loud voices, the hearing safety cap and chimes. Chimes done first (29 Nov): the speaker turned out to have separate channels with their own volumes, so alerts play on their own channel at the alert volume and nothing needs switching back. A chime waits for anything playing to finish; voice notes arriving together get one chime. The low battery sound plays too (its LED pattern is 2.8).
+**2.6 Audio polish.** Volume levels, levelling of quiet and loud voices, the hearing safety cap and chimes.
+- Chimes: done and merged (pull request 21). The speaker turned out to have separate channels with their own volumes, so alerts play on their own channel at the alert volume and nothing needs switching back. A chime waits for anything playing to finish; voice notes arriving together get one chime. The low battery sound plays too (its LED pattern is 2.8).
+- Volume levels (branch `ticket-2.6-levels`): one set of rules (`lib/app/src/app/audio/Volume.h`) used by `/volume`, `/alertvolume`, the `/settings` menu, the Volume screen and the speaker code. Voice volume 10% to 100% in steps of 10 (`/volume 75` saves 80%), alert volume 0% to 100%. The speaker itself now only takes a new voice volume when the next voice note starts, so a change can never land part way through one.
+- Hearing safety cap: `kHearingSafetyCapDb` in `lib/app/src/app/audio/Volume.h`, the speaker's main volume, applied to every channel and put back every time the speaker starts. Printed in the log at start-up. Measured 29 Nov on the first box with a phone app, at 0.5 m: 68 dBA with the cap at -6 dB, and 71.8 dBA at 0 dB (the speaker flat out). That's under the 80 to 85 dBA target even at full, so the cap is 0 dB. Measure each of the other boxes the same way. Measure with the hardware check: type `loud` into the serial monitor for 10 seconds of steady hiss at 100% voice volume, levelled like a voice note.
+- Levelling: voice notes and the child's recordings are evened out as they play or record, with a limiter so nothing clips (`lib/app/src/app/audio/Leveller.h`). It replaces the fixed doubling voice notes had before. The laptop build does the same.
+- Still to do: measure the cap on the box and set the number, then try levelling with real voice notes from quiet and loud senders.
 
 **2.7 Updates for real.** Installing and rolling back on the device. Test it by publishing a deliberately broken version and checking the device recovers by itself.
 

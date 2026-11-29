@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "app/Version.h"
+#include "app/audio/Volume.h"
 #include "app/bot/Pickers.h"
 #include "app/storage/TextRecord.h"
 #include "app/time/TimeChecks.h"
@@ -28,7 +29,7 @@ const char* kEnDash = " \xE2\x80\x93 ";        // –
 const uint32_t kRecordingChoices[] = {30, 60, 120, 180, 360, 600, 900};
 const uint32_t kKeepChoices[] = {30, 60, 90, 180, 365, 0};
 // The child would hear nothing at 0, so voice volume starts at 10%.
-constexpr uint8_t kMinVoiceVolume = 10;
+constexpr uint8_t kMinVoiceVolume = volume::kMinVoice;
 
 size_t characterCount(const std::string& s) {
     size_t n = 0;
@@ -582,7 +583,7 @@ private:
             const bool alert = page == "alert";
             const uint8_t current = alert ? settings.alertVolume() : settings.voiceVolume();
             std::vector<InlineButton> buttons;
-            for (int v = alert ? 0 : kMinVoiceVolume; v <= 100; v += 10) {
+            for (int v = alert ? 0 : kMinVoiceVolume; v <= 100; v += volume::kVoiceStep) {
                 buttons.push_back(ctx.button(std::string(v == current ? kTick : "") + std::to_string(v) + "%",
                                              (alert ? "alv:" : "vol:") + std::to_string(v)));
             }
@@ -772,11 +773,19 @@ std::string AdminSettings::setQuietHours(uint16_t start, uint16_t end) {
     return "Quiet hours are now " + quietHoursText(start, end) + ".";
 }
 
+// Both go through the same stored settings as the Volume screen on the box. A
+// change is heard from the next voice note played, never part way through one.
 std::string AdminSettings::setVolume(bool alert, uint8_t percent) {
-    if (!alert && percent < kMinVoiceVolume) return "";
     const bool ok = alert ? storage_.settings.setAlertVolume(percent) : storage_.settings.setVoiceVolume(percent);
     if (!ok) return "";
-    return std::string(alert ? "Alert volume" : "Voice volume") + " is now " + std::to_string(percent) + "%.";
+    if (alert) {
+        if (percent == 0) return "Alert volume is now 0%, so there are no chimes.";
+        return "Alert volume is now " + std::to_string(percent) + "%.";
+    }
+    const uint8_t saved = storage_.settings.voiceVolume();
+    std::string text = "Voice volume is now " + std::to_string(saved) + "%.";
+    if (saved != percent) text += " It goes in steps of 10.";
+    return text;
 }
 
 std::string AdminSettings::setMaxRecording(uint32_t seconds) {

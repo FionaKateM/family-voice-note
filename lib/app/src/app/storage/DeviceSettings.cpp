@@ -22,6 +22,10 @@ constexpr const char* kMonitorMode = "monitor_mode";
 constexpr const char* kWifi = "wifi";
 
 constexpr uint16_t kMinutesInDay = 24 * 60;
+
+// A stored number cut down to a size the volume rules can take, so a damaged
+// value can't wrap round.
+int volumeNumber(int64_t stored) { return stored < 0 ? 0 : stored > 1000 ? 1000 : static_cast<int>(stored); }
 }  // namespace
 
 std::string DeviceSettings::childName() const { return store_.getString(kChildName, "Child"); }
@@ -64,14 +68,20 @@ bool DeviceSettings::setQuietHours(uint16_t startMinutes, uint16_t endMinutes) {
 }
 
 uint8_t DeviceSettings::voiceVolume() const {
-    return static_cast<uint8_t>(store_.getInt(kVoiceVolume, kDefaultVoiceVolume));
+    return volume::voice(volumeNumber(store_.getInt(kVoiceVolume, kDefaultVoiceVolume)));
 }
-bool DeviceSettings::setVoiceVolume(uint8_t percent) { return setBoundedInt(kVoiceVolume, percent, 0, 100); }
+bool DeviceSettings::setVoiceVolume(uint8_t percent) {
+    if (!volume::isAllowedVoice(percent)) return false;
+    return store_.setInt(kVoiceVolume, volume::voice(percent));
+}
 
 uint8_t DeviceSettings::alertVolume() const {
-    return static_cast<uint8_t>(store_.getInt(kAlertVolume, kDefaultAlertVolume));
+    return volume::alert(volumeNumber(store_.getInt(kAlertVolume, kDefaultAlertVolume)));
 }
-bool DeviceSettings::setAlertVolume(uint8_t percent) { return setBoundedInt(kAlertVolume, percent, 0, 100); }
+bool DeviceSettings::setAlertVolume(uint8_t percent) {
+    if (!volume::isAllowedAlert(percent)) return false;
+    return store_.setInt(kAlertVolume, percent);
+}
 
 uint32_t DeviceSettings::maxRecordingSeconds() const {
     return static_cast<uint32_t>(store_.getInt(kMaxRecording, kDefaultMaxRecordingSeconds));

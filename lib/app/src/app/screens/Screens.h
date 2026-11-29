@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "app/audio/Volume.h"
 #include "app/storage/Storage.h"
 #include "hal/Hardware.h"
 
@@ -96,8 +97,8 @@ public:
     static constexpr size_t kBubblesShown = 3;
     // The Volume item in the contacts list uses this in place of a contact number.
     static constexpr uint32_t kVolumeSlot = 0xFFFFFFFFu;
-    static constexpr uint8_t kMinVolume = 10;
-    static constexpr uint8_t kVolumeStep = 10;
+    static constexpr uint8_t kMinVolume = volume::kMinVoice;
+    static constexpr uint8_t kVolumeStep = volume::kVoiceStep;
     // The least time between one alert sound starting and the next, so two
     // never play over each other (each is under a second long).
     static constexpr uint32_t kSoundGapMs = 1500;

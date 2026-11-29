@@ -73,9 +73,16 @@
 - **Switching off:** when the battery reaches 3%, admins get "[Child]'s box is switching off now because its battery is empty. Plug it in and it will pick up messages sent in the last 24 hours." The box then saves what it's doing and switches itself off cleanly.
   - Once per discharge. If the box is offline at the time, the message can't be sent; the offline alert (section 7) covers that when it comes back.
 - **Why there's no alert while it's off:** there's no server, so nothing else can notice the box has gone quiet. The unplugged and switching-off messages are the warning beforehand, and the offline alert is the report afterwards.
-- **Volume:** the child can change voice note volume on the device, from a Volume item (a speaker) in the contacts list, after the last contact. It has ten bars, minus, done and plus, goes from 10% to 100% in steps of 10, and beeps at the new volume on each press. It's the same setting as an admin's `/volume`, so the latest change from either wins. A change takes effect from the next message played, never partway through one. The alert volume (chimes, low battery) can only be changed by an admin. Nothing else is set on the box: everything else is for grown-ups, in Telegram.
-- **Hearing safety:** hard cap on maximum loudness, whatever the settings. Target no more than 80 to 85 dBA at 0.5 m. Check with a sound meter app.
-- **Levelling:** quiet and loud senders are evened out so they sound roughly the same. The same applies to the mic, so the child's voice comes through clearly whether they're close or far away.
+- **Volume:** the child can change voice note volume on the device, from a Volume item (a speaker) in the contacts list, after the last contact. It has ten bars, minus, done and plus, goes from 10% to 100% in steps of 10, and beeps at the new volume on each press. It's the same setting as an admin's `/volume`, so the latest change from either wins. A change takes effect from the next message played, never partway through one. The alert volume (chimes, low battery) can only be changed by an admin. Nothing else is set on the box: everything else is for grown-ups, in Telegram. The rules are in one place in the code (`lib/app/src/app/audio/Volume.h`), so the box, `/volume`, `/alertvolume` and the `/settings` menu can't disagree. (Ticket 2.6.)
+- **Hearing safety:** hard cap on maximum loudness, whatever the settings. Target no more than 80 to 85 dBA at 0.5 m. Check with a sound meter app. (Ticket 2.6.)
+  - The cap is the speaker's main volume, which every sound goes through: voice notes, the Volume screen's beep, chimes and the low battery sound. It's put back every time the speaker starts, so nothing can leave it higher.
+  - It's one number, `kHearingSafetyCapDb` in `lib/app/src/app/audio/Volume.h`, in decibels below the speaker's full output. It's printed in the box's log at start-up.
+  - To measure it: install the hardware check, type `loud` into the serial monitor, and measure 0.5 m from the speaker. It plays 10 seconds of steady hiss in the voice's range, at 100% voice volume, levelled like a voice note, so it's as loud as a voice note can be kept. If it measures too loud, lower the number by the difference and install again.
+- **Levelling:** quiet and loud senders are evened out so they sound roughly the same. The same applies to the mic, so the child's voice comes through clearly whether they're close or far away. (Ticket 2.6.)
+  - Done as the sound plays (and as it's recorded), not by reading the whole voice note first, which would mean decoding it twice. For the first second of voice it uses the average so far, so it's about right after the first few words.
+  - Voice notes: aimed at one loudness, turned up by at most 18 dB (a phone held far away) and down by at most 12 dB. Silence and pauses don't count, so the gaps between words aren't pumped up.
+  - The child's recordings: gentler, at most 12 dB up and 6 dB down, so room noise isn't made loud. The LEDs still follow how loudly the child is really talking.
+  - A limiter checks each 10 ms before it's played and turns it down if it would go over, so nothing clips.
 
 ## 5. Quiet hours (the child's own Do Not Disturb)
 
@@ -239,7 +246,7 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
 Admins send `/settings` to get a menu of buttons. The direct commands also work for anyone who prefers typing: `/contacts`, `/monitors` (or `/monitors off`, `sent`, `received`, `all`), `/admins`, `/quiethours 19:00 07:00` (or `off`), `/timezone France`, `/volume 70`, `/alertvolume 50`, `/maxrecording 360`, `/keepmessages 60`, `/childname Sam`, `/status` and `/trash getlast`. Sent without a value, each opens that part of the menu. To keep `/help` short, it only lists `/settings`, `/status` and `/trash`; the others are shortcuts for admins who know them.
 
 - Removing anyone asks for confirmation first. When an admin is removed, the other admins and the person removed are told. Removed contacts and monitors aren't messaged at the time (a removed contact who gets in touch later is told the box isn't taking their voice notes, see section 9).
-- Voice volume can be set from 10% to 100%, so it can't be turned down to silent by mistake. Alert volume can go down to 0%.
+- Voice volume can be set from 10% to 100%, so it can't be turned down to silent by mistake. It goes in steps of 10, to match the ten bars on the box: `/volume 75` saves 80% and says so. Alert volume can be anything from 0% to 100%; 0% means no chimes.
 - The child's name can be up to 30 characters. (It's only used in bot messages, not on the box's screen, so it doesn't need the 14-character limit contact names have.)
 
 | Setting | What it does | Default |
@@ -286,4 +293,4 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 1. **Playing Telegram voice notes (Opus) smoothly on the Core2.** This is the biggest technical risk. Test it first when the device arrives. If it can't be done well, the plan needs rethinking.
 2. Recording MP3 while the screen updates and files are written to the card, without glitches.
 3. Battery life on battery.
-4. Measured loudness against the hearing safety cap.
+4. Measured loudness against the hearing safety cap. (Ticket 2.6 adds the test sound for measuring it.)
