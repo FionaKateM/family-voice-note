@@ -445,6 +445,7 @@ void setup() {
     auto config = M5.config();
     config.serial_baudrate = 0;  // started below, with room for a pasted setup.txt
     M5.begin(config);
+    fvb::core2UsePsramForTls();  // before any HTTPS
     Serial.setRxBufferSize(1024);
     Serial.begin(115200);
     leds.begin();

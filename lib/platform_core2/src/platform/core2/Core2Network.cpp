@@ -4,6 +4,9 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 
+#include <esp_heap_caps.h>
+#include <mbedtls/platform.h>
+
 #include <algorithm>
 
 #include "platform/core2/Core2Hardware.h"
@@ -12,6 +15,22 @@
 namespace fvb {
 
 namespace {
+
+// Secure connections (TLS) keep about 40 KB each in memory, plus more while
+// connecting. The ESP32 Arduino core keeps all of it in the small internal
+// memory, where two connections, the screens and sound don't fit (downloads
+// failed with "PK - Memory allocation failed"). These put anything bigger than
+// a few hundred bytes in PSRAM instead, of which there's about 4 MB free.
+constexpr size_t kTlsInternalMax = 512;
+
+void* tlsCalloc(size_t count, size_t size) {
+    void* p = nullptr;
+    if (count * size > kTlsInternalMax) p = heap_caps_calloc(count, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p == nullptr) p = heap_caps_calloc(count, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    return p;
+}
+
+void tlsFree(void* p) { heap_caps_free(p); }
 
 constexpr int kMaxRedirects = 5;
 constexpr int32_t kConnectTimeoutMs = 15000;
@@ -55,6 +74,8 @@ private:
 };
 
 }  // namespace
+
+void core2UsePsramForTls() { mbedtls_platform_set_calloc_free(tlsCalloc, tlsFree); }
 
 bool core2JoinWifi(const std::string& name, const std::string& password, uint32_t timeoutMs) {
     WiFi.mode(WIFI_STA);

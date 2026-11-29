@@ -139,6 +139,10 @@ private:
 
 // ---- Wi-Fi and HTTPS ----
 
+// Makes secure connections keep their memory in PSRAM rather than the small
+// internal memory. Call once at start-up, before any HTTPS request.
+void core2UsePsramForTls();
+
 // Joins a Wi-Fi network, waiting up to timeoutMs. Remembering several networks
 // and the setup hotspot come in ticket 2.4.
 bool core2JoinWifi(const std::string& name, const std::string& password, uint32_t timeoutMs);

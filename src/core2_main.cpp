@@ -197,6 +197,7 @@ void logMemory(const char* when) {
 void setup() {
     auto config = M5.config();
     M5.begin(config);
+    fvb::core2UsePsramForTls();  // before any HTTPS
     Serial.begin(115200);
 
     fvb::setDeviceDescription(fvb::core2Description());
