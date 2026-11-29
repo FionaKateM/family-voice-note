@@ -142,6 +142,7 @@
 
 - Every admin action is checked against the admin list before it runs.
 - When an admin is added or removed, all admins are told.
+- A contact's name or photo change only goes through once an admin approves it. Admins see what it's changing from and to (see section 10). Admins who are also contacts are the exception: their own changes save straight away.
 - The last admin can't be removed.
 
 ### Talking to the bot
@@ -178,13 +179,30 @@
    - Your sleep hours (default 9pm to 9am). [Keep these] or [Change], which shows hour buttons for bedtime and then waking time.
    - Your photo: use your Telegram profile picture or send a different one. Photos sent as files are turned down with a prompt to send them as a normal photo. Download the size closest to 320px wide. The photo is required, because the child can't read and tells people apart by their photos. There's no way to skip it.
    - A notice: "[Child]'s parents may be able to hear all voice notes to and from you." [I understand]
-5. All admins get "Granny has finished setting up. Approve? [Yes] [No]", with their Telegram name and @username (so admins can check it's the right person), timezone and sleep hours.
+5. All admins get "Granny has finished setting up. Approve? [Yes] [No]", sent as the photo they picked, with everything they entered underneath: what [child] calls them, their Telegram name and @username (so admins can check it's the right person), timezone and sleep hours.
    - The first admin to answer decides. Every admin's message then changes to say who approved or turned them down, so nobody answers twice.
-   - The photo is downloaded once they're approved. If that fails, they're still added, and the approving admin is told the person can send it again with `/me`.
+   - The photo is downloaded when setup finishes, so it can be shown to the admins. If that fails, the approval message is sent as text instead, and if they're approved the approving admin is told the person can send a photo again with `/me`.
    - If turned down, the person gets "Sorry, [Child]'s parents didn't approve this." and is treated as a stranger again.
 6. Once approved, Granny appears on the device and gets "You're all set. Send [Child] a voice note any time."
 
-Contacts can send `/me` at any time to change their name, timezone, sleep hours or photo. It shows their current details and a button menu; each change is saved straight away, with no approval needed.
+Contacts can send `/me` at any time to change their name, timezone, sleep hours or photo. It shows their current details and a button menu.
+
+**Approving name and photo changes:** when a contact changes their name or photo with `/me`, the change doesn't show on the device until an admin approves it.
+
+- All admins get a message showing what it's changing from and to, with buttons. For a name: "Granny wants to change their name from Granny to Nana. Approve? [Yes] [No]". For a photo: the old photo and the new one, labelled before and after, with the same question.
+- The first admin to answer decides. The other admins are told what was decided and by whom, and their buttons stop working.
+- Until then, the box keeps showing the old name and photo.
+- The contact is told the outcome either way: "[Child]'s parents have approved your new name" (or photo), or "[Child]'s parents didn't approve your change." No reason is given. It's family and close friends, so they can ask the parents directly.
+- If the contact sends a new change to the same thing before anyone has answered, it replaces the one that's waiting.
+- Both photos stay on the card until the decision. Then the one that isn't used is deleted.
+- Changes to timezone or sleep hours still save straight away, with no approval.
+
+### Admins as contacts
+
+- An admin can also be a contact, so the child can send them voice notes.
+- When an admin sends `/addcontact` (or taps Add in the Contacts menu), the bot asks: "Add yourself, or invite someone else? [Me] [Someone else]". Me goes straight into the same setup questions a new contact gets, with no invite link.
+- No approval is needed. Once they finish, they appear on the box straight away. The other admins are told, with no buttons.
+- They can use `/me` like any other contact. Their name and photo changes save straight away, with no approval.
 
 ### Adding a monitor or an admin
 
