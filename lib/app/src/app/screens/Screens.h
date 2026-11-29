@@ -51,8 +51,23 @@ namespace fvb {
 //   Review     Left: listen. Middle: send. Right: delete. (No re-record: delete,
 //              then record again.)
 //   Confirm    Right (tick): yes. Left or Middle (cross): no.
-//              Review and confirm left alone for 2 minutes: binned, back to
-//              the contact's screen. Send and delete also go back there.
+//              Send and delete go back to the contact's screen. A recording
+//              left on review waits there until the child sends or deletes it
+//              (ticket 2.10; it used to be binned after 2 minutes).
+//
+// Idle dim (ticket 2.10): after the admin's idle dim time (default 1 minute)
+// with no taps or button presses, the screen dims and shows the holding screen:
+// "<name>'s voice box", white on black, nothing else. The time doesn't count
+// while something is playing or recording. The next tap or press only
+// brightens it, and does nothing else, so a toddler's wake-up tap can't open a
+// contact or start a recording. On waking, a recording on review stays there;
+// otherwise it's the contacts list, on the first contact with unread messages,
+// or the one it was last on. A new message wakes it the same way (except in
+// quiet hours) and restarts the time.
+//
+// Unread messages (ticket 2.10): a red glow behind the photo of every contact
+// with unread messages, middle or side. The count badge is only on the middle
+// contact. Asleep: the photo is darkened with "Zzz" on top of it.
 //
 // Alert sounds (ticket 2.6): a chime when new voice notes arrive, at the
 // admin's alert volume. Notes that arrive together (found in the same check,
@@ -87,9 +102,10 @@ public:
     // How often the home screen looks again at the contacts list, unread counts
     // and who is asleep, in case the bot changed something.
     static constexpr uint32_t kRefreshMs = 2000;
-    // A recording left on review (or its yes/no question) this long with nothing
-    // pressed is binned and the box goes home. Not while it's playing back.
-    static constexpr uint32_t kReviewTimeoutMs = 2 * 60 * 1000;
+    // Screen brightness, in percent: normally, and once dimmed after the idle
+    // dim time. Tune the dim level on the device.
+    static constexpr uint8_t kScreenBrightness = 70;
+    static constexpr uint8_t kDimBrightness = 15;
     // A contact's screen left this long with nothing pressed or playing goes
     // back to the contacts list, so the box shows everyone when it's left alone.
     static constexpr uint32_t kContactTimeoutMs = 2 * 60 * 1000;
@@ -129,6 +145,7 @@ public:
     // How many messages back the conversation is scrolled (0: the newest).
     size_t conversationScroll() const { return scroll_; }
     bool isInfoOpen() const { return infoOpen_; }
+    bool isDimmed() const { return dimmed_; }
     // The centre of the nth bubble on screen, counting from the top. False if
     // there isn't one.
     bool bubbleCentre(size_t n, int16_t& x, int16_t& y) const {
@@ -154,6 +171,9 @@ private:
     void show(Screen screen);
     void goHome();
     void goToContact();
+    void dimScreen();
+    // Brightens the screen and goes where waking goes (see the top of this file).
+    void wake();
     void reloadContacts();
     void moveContact(int step);
 
@@ -189,6 +209,7 @@ private:
     // ---- Drawing (ScreenDrawing.cpp) ----
     void draw();
     void drawStarting();
+    void drawHolding();
     void drawNoContacts();
     void drawHome();
     void drawListItem(int slot, float place, bool decorations);
@@ -216,6 +237,11 @@ private:
     bool dirty_ = true;
     uint64_t screenSince_ = 0;  // millisSinceBoot when this screen was shown
     uint64_t lastActivity_ = 0;  // last input, screen change or end of playback
+    // For idle dim: the last tap or press, held at now while playing or
+    // recording, so the time only counts when nothing is happening.
+    uint64_t idleSince_ = 0;
+    bool dimmed_ = false;
+    bool arrivalWake_ = false;  // a new message has arrived: wake the screen
     uint64_t lastRefresh_ = 0;
     uint64_t lastFrame_ = 0;
 

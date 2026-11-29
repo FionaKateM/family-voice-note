@@ -263,7 +263,7 @@ void test_settings_menu_is_for_admins_only() {
     say(kAdmin, "/settings");
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Settings for Child's box"));
     for (const char* label : {"Contacts", "Admins", "My copies", "Quiet hours", "Time zone", "Voice volume",
-                              "Alert volume", "Max recording", "Keep messages", "Child's name", "Status",
+                              "Alert volume", "Max recording", "Keep messages", "Screen dim", "Child's name", "Status",
                               "Last deleted", "Done"}) {
         TEST_ASSERT_TRUE_MESSAGE(hasButton(label), label);
     }
@@ -281,7 +281,7 @@ void test_settings_commands_are_in_admin_help_only() {
     for (const char* c : {"/settings", "/status", "/trash"}) TEST_ASSERT_TRUE_MESSAGE(contains(help, c), c);
     // The single-setting shortcuts still work but aren't listed, to keep /help short.
     for (const char* c : {"/quiethours", "/timezone", "/volume", "/alertvolume", "/maxrecording", "/keepmessages",
-                          "/childname", "/contacts", "/copies", "/admins"}) {
+                          "/childname", "/contacts", "/copies", "/admins", "/idledim"}) {
         TEST_ASSERT_FALSE_MESSAGE(contains(help, c), c);
     }
     say(kContact, "/help");
@@ -867,6 +867,40 @@ void test_asking_waits_until_telegram_can_be_reached() {
     TEST_ASSERT_TRUE(storage->people.admins()[2].askedAboutCopies);
 }
 
+void test_idle_dim_command() {
+    say(kAdmin, "/idledim 90");
+    TEST_ASSERT_EQUAL_STRING("The box's screen now dims after 1 minute 30 seconds with nothing pressed.",
+                             lastReply(kAdmin).c_str());
+    TEST_ASSERT_EQUAL(90, storage->settings.idleDimSeconds());
+    say(kAdmin, "/idledim 2 min");
+    TEST_ASSERT_EQUAL(120, storage->settings.idleDimSeconds());
+    say(kAdmin, "/idledim 10 minutes");
+    TEST_ASSERT_EQUAL(600, storage->settings.idleDimSeconds());
+    for (const char* bad : {"/idledim 20", "/idledim 11 min", "/idledim soon", "/idledim 2 hours"}) {
+        say(kAdmin, bad);
+        TEST_ASSERT_TRUE_MESSAGE(contains(lastReply(kAdmin), "from 30 seconds to 10 minutes"), bad);
+    }
+    TEST_ASSERT_EQUAL(600, storage->settings.idleDimSeconds());
+    say(kContact, "/idledim 30");
+    TEST_ASSERT_EQUAL_STRING("Only admins can use /idledim.", lastReply(kContact).c_str());
+}
+
+void test_idle_dim_from_the_menu() {
+    say(kAdmin, "/settings");
+    tap(kAdmin, "Screen dim");
+    TEST_ASSERT_TRUE(contains(lastEdit(), "dims after 1 minute with nothing pressed"));
+    TEST_ASSERT_TRUE(hasButton("\xE2\x9C\x93 1 min"));
+    tap(kAdmin, "5 min");
+    TEST_ASSERT_EQUAL(300, storage->settings.idleDimSeconds());
+    tap(kAdmin, "Screen dim");
+    say(kAdmin, "45 seconds");
+    TEST_ASSERT_EQUAL(45, storage->settings.idleDimSeconds());
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "45 seconds"));
+    // /idledim on its own opens the page.
+    say(kAdmin, "/idledim");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "dims after 45 seconds"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_settings_menu_is_for_admins_only);
@@ -908,5 +942,7 @@ int main() {
     RUN_TEST(test_answering_the_copies_question);
     RUN_TEST(test_not_chosen_shows_with_no_tick);
     RUN_TEST(test_asking_waits_until_telegram_can_be_reached);
+    RUN_TEST(test_idle_dim_command);
+    RUN_TEST(test_idle_dim_from_the_menu);
     return UNITY_END();
 }

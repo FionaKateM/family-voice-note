@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
     fh.clock.timeSet = true;
     fh.clock.unixSeconds = kNow;
     storage.settings.setTimezone("Asia/Bangkok");
+    storage.settings.setChildName("Child");
     auto add = [&](const char* name, const char* tz) {
         Contact c; static int64_t id = 1000; c.telegramId = ++id; c.name = name; c.timezone = tz;
         return storage.people.addContact(c);
@@ -53,6 +54,7 @@ int main(int argc, char** argv) {
     msg(g, true, StoredMessage::Status::Unread, 8000, kNow - 3000);
     msg(g, false, StoredMessage::Status::Waiting, 90000, kNow - 100);
     msg(u, true, StoredMessage::Status::Heard, 5000, kNow - 3000);
+    msg(u, true, StoredMessage::Status::Unread, 4000, kNow - 1000);  // asleep with a badge: Zzz and badge together
     for (int i = 0; i < 4; ++i) msg(g, i % 2 == 0, StoredMessage::Status::Heard, 6000 + 9000 * i, kNow - 20000 + i * 100);
 
     Screens screens(hw, storage);
@@ -89,5 +91,10 @@ int main(int argc, char** argv) {
     save(canvas, "09-list-sliding");
     fh.clock.bootMs += 1000; screens.tick();
     save(canvas, "10-list-asleep");
+    fh.input.press(Button::Left); deliver();   // Cousin, with an unread message, now on the side
+    fh.clock.bootMs += 1000; screens.tick();
+    save(canvas, "11-list-unread-side");
+    fh.clock.bootMs += storage.settings.idleDimSeconds() * 1000; screens.tick();
+    save(canvas, "12-holding");
     return 0;
 }

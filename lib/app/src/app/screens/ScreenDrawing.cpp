@@ -43,6 +43,55 @@ const Colour kContactColours[] = {
     {230, 160, 50}, {60, 170, 160}, {200, 90, 150}, {120, 130, 210},
 };
 
+// The glow behind the photo of a contact with unread messages (ticket 2.10).
+// Soft blue (red, gold and white were tried on the device first). Tune on the device.
+const Colour kGlow{90, 170, 255};
+
+// `a` mixed with `b`: 0 is all `a`, 255 all `b`.
+Colour mix(Colour a, Colour b, int amount) {
+    auto one = [amount](uint8_t x, uint8_t y) { return static_cast<uint8_t>(x + (y - x) * amount / 255); };
+    return Colour{one(a.r, b.r), one(a.g, b.g), one(a.b, b.b)};
+}
+
+// A soft glow round a photo of `radius`: one-pixel rings fading smoothly out
+// into the background, drawn before the photo. The fade eases off (strongest
+// next to the photo, then tailing away), so there's no visible outer edge.
+// About 11 pixels round the big photo, 6 round a side one, so the glow round
+// the middle photo stays clear of the top of the screen.
+void unreadGlow(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+    const int width = radius * 15 / 100 > 5 ? radius * 15 / 100 : 5;
+    const int strongest = 150;  // out of 255: gentle, never the full colour
+    for (int i = width; i >= 1; --i) {  // outermost (faintest) first
+        const int left = width - i + 1;  // width next to the photo, 1 at the outer edge
+        // Halfway between a straight fade and an eased one: soft at the edge
+        // without fading away too soon.
+        const int strength = strongest * (left * left + left * width) / (2 * width * width);
+        d.fillRing(cx, cy, static_cast<int16_t>(radius + i - 1), static_cast<int16_t>(radius + i),
+                   mix(kBackground, kGlow, strength));
+    }
+}
+
+// "Zzz" on top of an asleep contact's darkened photo, small, following the
+// inside of its bottom left edge: rising from the bottom towards the left,
+// the last letter biggest. Well away from the unread badge, top right.
+void sleepingLetters(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+    struct Letter {
+        const char* text;
+        int dx, dy;  // centre, in 82ths of the radius (the big photo's radius)
+        uint8_t size;
+    };
+    // Each about 60/82 of the radius from the centre: 20, 45 and 70 degrees
+    // round from straight down, towards the left.
+    const Letter letters[] = {{"z", -20, 55, 2}, {"z", -42, 42, 2}, {"Z", -55, 20, 3}};
+    for (const Letter& l : letters) {
+        const int scaled = (l.size * radius + 41) / 82;  // rounded, so 78 keeps the same sizes as 82
+        const uint8_t size = static_cast<uint8_t>(scaled > 1 ? scaled : 1);
+        const int16_t x = static_cast<int16_t>(cx + l.dx * radius / 82 - d.textWidth(l.text, size) / 2);
+        const int16_t y = static_cast<int16_t>(cy + l.dy * radius / 82 - d.textHeight(size) / 2);
+        d.drawText(x, y, l.text, kWhite, size);
+    }
+}
+
 Colour dim(Colour c) { return Colour{static_cast<uint8_t>(c.r / 3), static_cast<uint8_t>(c.g / 3), static_cast<uint8_t>(c.b / 3)}; }
 
 // A straight line `thickness` pixels wide. Smooth on the Core2.
@@ -224,6 +273,12 @@ std::string Screens::messageTimeText(int64_t time) const {
 }
 
 void Screens::draw() {
+    // Dimmed: the holding screen, whatever is underneath it.
+    if (dimmed_) {
+        drawHolding();
+        hw_.display.present();
+        return;
+    }
     switch (screen_) {
         case Screen::Starting: drawStarting(); break;
         case Screen::NoContacts: drawNoContacts(); break;
@@ -261,6 +316,29 @@ void Screens::drawStarting() {
     centredText(d, kWidth / 2, 70, line, kWhite, size);
     centredText(d, kWidth / 2, 105, "voice box", kWhite, 2);
     centredText(d, kWidth / 2, 145, version, kGrey, 2);
+}
+
+// The holding screen while dimmed: "<name>'s voice box", white on black,
+// nothing else. (No version, unlike the starting screen.)
+void Screens::drawHolding() {
+    Display& d = hw_.display;
+    d.clear();
+    d.fillRect(0, 0, kWidth, kHeight, Colour{0, 0, 0});
+    const std::string name = storage_.settings.childName();
+    if (name.empty()) {
+        centredText(d, kWidth / 2, 110, "Family Voice Box", kWhite, 2);
+        return;
+    }
+    const int16_t maxWidth = kWidth - 20;
+    const std::string title = name + "'s voice box";
+    if (d.textWidth(title, 2) <= maxWidth) {
+        centredText(d, kWidth / 2, 110, title, kWhite, 2);
+        return;
+    }
+    // A long name: "<name>'s" on one line and "voice box" under it.
+    uint8_t size = 2;
+    centredText(d, kWidth / 2, 90, fitted(d, name + "'s", maxWidth, size), kWhite, size);
+    centredText(d, kWidth / 2, 125, "voice box", kWhite, 2);
 }
 
 void Screens::drawNoContacts() {
@@ -316,15 +394,13 @@ void Screens::drawListItem(int slot, float place, bool decorations) {
     }
     const ContactView& view = contacts_[item];
     if (decorations && slot == 0) {
-        drawContactPhoto(view);  // the big one: photo, Zzz and badge
+        drawContactPhoto(view);  // the big one: glow, photo, Zzz and badge
         return;
     }
+    // The glow moves with the photo while the list slides. Side contacts get no
+    // badge or dot: the glow says there's something to hear.
+    if (view.unread > 0) unreadGlow(d, x, kPhotoY, radius);
     drawPhoto(view.contact, x, kPhotoY, radius, view.asleep);
-    if (decorations && view.unread > 0) {
-        // The red dot on the side nearer the middle, so it's on the screen.
-        const int16_t dotX = static_cast<int16_t>(x + (x < kPhotoX ? 28 : -28));
-        d.fillCircle(dotX, static_cast<int16_t>(kPhotoY - 28), 8, kRed);
-    }
 }
 
 // The Volume item in the list: a speaker in a circle.
@@ -333,19 +409,15 @@ void Screens::drawVolumeItem(int16_t x, int16_t radius) {
     d.fillCircle(x, kPhotoY, radius, kControl);
     speakerIcon(d, static_cast<int16_t>(x + radius / 8), kPhotoY, static_cast<int16_t>(radius * 6 / 10), kWhite);
 }
-// The contact's photo, with Zzz if they're asleep and the unread badge.
-// In the same place on the list and on their own screen.
+// The middle contact's photo on the list: the red glow behind it if they have
+// unread messages, "Zzz" on top if they're asleep, and the unread badge.
 void Screens::drawContactPhoto(const ContactView& view) {
     Display& d = hw_.display;
+    if (view.unread > 0) unreadGlow(d, kPhotoX, kPhotoY, kPhotoRadius);
     drawPhoto(view.contact, kPhotoX, kPhotoY, kPhotoRadius, view.asleep);
 
-    // Asleep: the photo is dimmed and "Zzz" rises from its top left corner,
-    // each letter bigger than the last.
-    if (view.asleep) {
-        d.drawText(kPhotoX - 96, kPhotoY - 46, "z", kWhite, 2);
-        d.drawText(kPhotoX - 82, kPhotoY - 72, "z", kWhite, 3);
-        d.drawText(kPhotoX - 62, kPhotoY - 100, "Z", kWhite, 4);
-    }
+    // Asleep: the photo is darkened, with "Zzz" on top of it.
+    if (view.asleep) sleepingLetters(d, kPhotoX, kPhotoY, kPhotoRadius);
 
     // Unread badge, top right of the photo.
     if (view.unread > 0) {

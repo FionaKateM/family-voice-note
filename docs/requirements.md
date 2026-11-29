@@ -30,8 +30,19 @@
 
 - **The contacts list (home screen):** the current contact big in the middle with their photo, and the previous and next contacts smaller either side, half off the screen, so the child can see the list carries on and where swiping goes. Moving along slides the list: the next contact grows into the middle as the current one shrinks to the side (about a quarter of a second). The list wraps round. Move by swiping, tapping a side contact, tapping the arrows, or with the left and right buttons. Tap the middle contact (or the ring, or the middle button) to open them. Nothing plays or records from the list. (Decided on the device in ticket 2.5.)
 - **A contact's screen:** laid out like a chat. A bar along the top with a back arrow on the left and their name and small photo on the right. Under it, their voice notes as bubbles: theirs on the left, the child's on the right, newest at the bottom, three at a time. Tap a bubble to play it. The buttons under the screen scroll up (older) and down (newer), either side of record; the arrows can be tapped too. It opens at the oldest unheard message, so nothing unheard is off the screen; after sending, it shows the newest. Tapping the name or photo in the bar opens a pop-up for grown-ups: the time where they are (with the day, if it's a different day there), whether they're asleep or awake and when that changes, how many messages each way are on the box (and how many are waiting to send), and when the last one was. Any tap or button closes it, and does nothing else. Recording and review come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
-- **Unread messages:** on the list, a badge on that contact's photo (a count on the middle one, a red dot on the side ones), and the LEDs pulse. On a contact's screen, a red dot on each unheard bubble, and on the down arrow if there are unheard ones further down.
-- **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo is dimmed with "Zzz" by it. The child can still send to them. It's up to the contact to silence their phone.
+- **Unread messages:** on the list, a gentle blue glow behind the photo of every contact with unread messages, whether they're in the middle or at the side, and the LEDs pulse. The middle contact also has a count badge on their photo; side contacts get no badge or dot, just the glow. (Ticket 2.10.) On a contact's screen, a red dot on each unheard bubble, and on the down arrow if there are unheard ones further down.
+- **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo is darkened with a small "Zzz" on top of it, following the inside of its bottom left edge, so it's clear of the unread badge (top right). (Ticket 2.10; it used to be outside the circle.) The child can still send to them. It's up to the contact to silence their phone.
+
+### Idle dim
+
+- After a set time with no taps or button presses, the screen dims and shows a holding screen: "[Child]'s voice box" in white on black, and nothing else. The default is 1 minute; admins can set anything from 30 seconds to 10 minutes, in `/settings` (Screen dim) or with `/idledim` (section 12). (Ticket 2.10.)
+- The next tap or button press only takes the holding screen away and brightens the screen. It does nothing else, so a toddler's wake-up tap never opens a contact or starts a recording.
+- On waking: if a recording is on review (or its delete question), it stays there. Otherwise it goes to the contacts list, on the first contact with unread messages, or, if there are none, the one it was last on.
+- The time doesn't count while something is playing or recording; it starts again when that ends.
+- A new message brightens the screen (going to the list in the same way) and restarts the time.
+- Quiet hours aren't affected: the screen is off then (section 5), and a new message during quiet hours doesn't brighten it.
+- How dim it goes is one number in the code (`kDimBrightness` in `lib/app/src/app/screens/Screens.h`), to tune on the device. The normal brightness is 70%.
+- A contact's screen still goes back to the list after 2 minutes with nothing pressed or playing, dimmed or not.
 
 ### Recording
 
@@ -45,7 +56,7 @@
 - Delete needs a confirmation that works without reading. It moves the recording to the bin rather than deleting it.
 - Send saves the recording to the outbox and goes straight back to the contact's screen. Sending happens in the background.
 - Once sent, the child can't delete a message.
-- If review is left alone for 2 minutes (nothing pressed, nothing playing), the recording goes to the bin and the box returns to the contact's screen. A parent can still get it back with `/trash getlast`. (Decided in ticket 1.11; tune on the device.)
+- A recording left on review waits there until the child sends or deletes it, however long that is. (Ticket 2.10. It used to go to the bin after 2 minutes.) The screen dims as usual (see "Idle dim" below), and waking it stays on review.
 
 ### Listening
 
@@ -260,7 +271,7 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
 
 ## 12. Admin settings
 
-Admins send `/settings` to get a menu of buttons. The direct commands also work for anyone who prefers typing: `/contacts`, `/admins`, `/copies` (or `/copies off`, `sent`, `received`, `all`, for the admin who sends it), `/quiethours 19:00 07:00` (or `off`), `/timezone France`, `/volume 70`, `/alertvolume 50`, `/maxrecording 360`, `/keepmessages 60`, `/childname Sam`, `/status` and `/trash getlast`. Sent without a value, each opens that part of the menu. To keep `/help` short, it only lists `/settings`, `/status` and `/trash`; the others are shortcuts for admins who know them.
+Admins send `/settings` to get a menu of buttons. The direct commands also work for anyone who prefers typing: `/contacts`, `/admins`, `/copies` (or `/copies off`, `sent`, `received`, `all`, for the admin who sends it), `/quiethours 19:00 07:00` (or `off`), `/timezone France`, `/volume 70`, `/alertvolume 50`, `/maxrecording 360`, `/idledim 90` (seconds, or for example `/idledim 2 min`), `/keepmessages 60`, `/childname Sam`, `/status` and `/trash getlast`. Sent without a value, each opens that part of the menu. To keep `/help` short, it only lists `/settings`, `/status` and `/trash`; the others are shortcuts for admins who know them.
 
 - Removing anyone asks for confirmation first. When an admin is removed, the other admins and the person removed are told. Removed contacts aren't messaged at the time (a removed contact who gets in touch later is told the box isn't taking their voice notes, see section 9).
 - Voice volume can be set from 10% to 100%, so it can't be turned down to silent by mistake. It goes in steps of 10, to match the ten bars on the box: `/volume 75` saves 80% and says so. Alert volume can be anything from 0% to 100%; 0% means no chimes.
@@ -276,6 +287,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 | Voice volume | Resets the child's playback volume | 70% |
 | Alert volume | Chimes and alerts. Child can't change it | 50% |
 | Max recording | Longest single voice note (10 to 900 seconds) | 360 seconds |
+| Screen dim (`/idledim`) | How long the box's screen waits with no taps or presses before it dims (30 seconds to 10 minutes). See "Idle dim" in section 4 | 1 minute |
 | Keep messages | Days before messages are removed from the device (0 to 3650, 0 means forever) | 60 |
 | Child's name | Used in bot messages | From setup file |
 | Swipes | On or off. Off means the screens work by buttons and taps only, for a child who finds swiping hard. Everything a swipe does must also be possible without one. (`/swipes on` or `off`) | On |

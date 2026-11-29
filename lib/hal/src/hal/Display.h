@@ -44,6 +44,16 @@ public:
         fillCircle(static_cast<int16_t>(x + w - 1 - r), static_cast<int16_t>(y + h - 1 - r), r, colour);
     }
 
+    // A ring: the band between `innerRadius` and `outerRadius`, centred on
+    // (centreX, centreY). Used for the unread glow, drawn as many thin rings.
+    // This default fills the whole outer circle, which is right when rings are
+    // drawn from the outside in (each covers the middle of the last); displays
+    // that can fill just the band do, which is much less work.
+    virtual void fillRing(int16_t centreX, int16_t centreY, int16_t innerRadius, int16_t outerRadius, Colour colour) {
+        (void)innerRadius;
+        fillCircle(centreX, centreY, outerRadius, colour);
+    }
+
     // A straight line `thickness` pixels wide. Displays that can draw smooth
     // (anti-aliased) lines do; this default makes it from two triangles.
     virtual void drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) {

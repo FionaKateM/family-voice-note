@@ -25,7 +25,10 @@ constexpr int16_t kHintTapRadius = 26;
 // Home
 constexpr int16_t kPhotoX = 160;
 constexpr int16_t kPhotoY = 100;
-constexpr int16_t kPhotoRadius = 82;
+// 78 rather than 82 since ticket 2.10, so the unread glow round it doesn't
+// reach the top edge of the screen. Keep kPhotoDecodeRadius in the Core2
+// display code the same, so the photo is drawn at its own size.
+constexpr int16_t kPhotoRadius = 78;
 // The name sits in the bottom row, between the two arrows.
 constexpr int16_t kListNameWidth = 160;
 // The previous and next contacts, smaller, either side of the current one and

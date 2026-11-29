@@ -78,6 +78,7 @@ public:
     int16_t textHeight(uint8_t size = 2) const override;
     void present() override;
     bool drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) override;
+    void fillRing(int16_t centreX, int16_t centreY, int16_t innerRadius, int16_t outerRadius, Colour colour) override;
     bool drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
                      Colour colour) override;
 

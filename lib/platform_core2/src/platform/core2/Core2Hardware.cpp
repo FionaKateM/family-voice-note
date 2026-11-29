@@ -7,7 +7,9 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "app/screens/JpegSize.h"
 
@@ -302,7 +304,63 @@ M5Canvas* makePhoto(const std::string& path, int16_t radius, bool dimmed) {
 // list, and kept. Other sizes (the side contacts, the top bar, the sizes in
 // between while the list slides) are scaled down from it, smoothly. Decoding
 // is the slow part, so it never happens mid-slide.
-constexpr int16_t kPhotoDecodeRadius = 82;
+// The same as kPhotoRadius in lib/app/src/app/screens/ScreenLayout.h.
+constexpr int16_t kPhotoDecodeRadius = 78;
+
+uint16_t blend565(uint16_t a, uint16_t b, float amountOfB) {
+    auto mixed = [amountOfB](int x, int y) { return static_cast<int>(x + (y - x) * amountOfB + 0.5f); };
+    const int r = mixed((a >> 11) & 0x1F, (b >> 11) & 0x1F);
+    const int g = mixed((a >> 5) & 0x3F, (b >> 5) & 0x3F);
+    const int bl = mixed(a & 0x1F, b & 0x1F);
+    return static_cast<uint16_t>((r << 11) | (g << 5) | bl);
+}
+
+// A photo's round edge is cut pixel by pixel, which looks jagged against
+// what's behind it (most of all the unread glow). These smooth it: before the
+// photo goes on, remember what's under the edge; afterwards, blend each edge
+// pixel between that and the photo by how much of the pixel the circle covers.
+struct EdgePixel {
+    int16_t x, y;
+    float cover;  // 0 outside the circle, 1 inside
+    int16_t inX, inY;  // the next pixel in towards the centre: certainly photo
+    uint16_t behind;
+};
+
+std::vector<EdgePixel> edgeOf(lgfx::LovyanGFX& gfx, int16_t cx, int16_t cy, int16_t radius) {
+    std::vector<EdgePixel> edge;
+    const float r = static_cast<float>(radius);
+    const float inner = (r - 1.0f) * (r - 1.0f), outer = (r + 1.0f) * (r + 1.0f);
+    for (int16_t y = static_cast<int16_t>(cy - radius - 1); y <= cy + radius + 1; ++y) {
+        if (y < 0 || y >= gfx.height()) continue;
+        for (int16_t x = static_cast<int16_t>(cx - radius - 1); x <= cx + radius + 1; ++x) {
+            if (x < 0 || x >= gfx.width()) continue;
+            const float dx = x + 0.5f - cx, dy = y + 0.5f - cy;  // the photo's pixels are centred this way
+            const float d2 = dx * dx + dy * dy;
+            if (d2 <= inner || d2 >= outer) continue;
+            const float d = std::sqrt(d2);
+            const float cover = std::min(1.0f, std::max(0.0f, r + 0.5f - d));
+            if (cover <= 0.0f || cover >= 1.0f) continue;
+            EdgePixel p;
+            p.x = x;
+            p.y = y;
+            p.cover = cover;
+            p.inX = static_cast<int16_t>(x - std::lround(dx / d * 1.5f));
+            p.inY = static_cast<int16_t>(y - std::lround(dy / d * 1.5f));
+            p.behind = gfx.readPixel(x, y);
+            edge.push_back(p);
+        }
+    }
+    return edge;
+}
+
+void smoothEdge(lgfx::LovyanGFX& gfx, const std::vector<EdgePixel>& edge) {
+    // Read every photo colour first, so a pixel already smoothed isn't used.
+    std::vector<uint16_t> photo(edge.size());
+    for (size_t i = 0; i < edge.size(); ++i) photo[i] = gfx.readPixel(edge[i].inX, edge[i].inY);
+    for (size_t i = 0; i < edge.size(); ++i) {
+        gfx.drawPixel(edge[i].x, edge[i].y, blend565(edge[i].behind, photo[i], edge[i].cover));
+    }
+}
 
 bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) {
     if (radius <= 0) return false;
@@ -335,14 +393,27 @@ bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t c
     found->lastUsed = ++photoUses_;
 
     BusLock lock;
+    auto& gfx = target(canvas_);
     auto* sprite = static_cast<M5Canvas*>(found->sprite);
+    const std::vector<EdgePixel> edge = edgeOf(gfx, centreX, centreY, radius);
     if (radius == kPhotoDecodeRadius) {
-        sprite->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+        sprite->pushSprite(&gfx, centreX - radius, centreY - radius, kTransparent);
     } else {
         const float zoom = static_cast<float>(radius) / kPhotoDecodeRadius;
-        sprite->pushRotateZoomWithAA(&target(canvas_), centreX, centreY, 0, zoom, zoom, kTransparent);
+        sprite->pushRotateZoomWithAA(&gfx, centreX, centreY, 0, zoom, zoom, kTransparent);
     }
+    smoothEdge(gfx, edge);
     return true;
+}
+
+void Core2Display::fillRing(int16_t centreX, int16_t centreY, int16_t innerRadius, int16_t outerRadius, Colour colour) {
+    BusLock lock;
+    // Only the band, not the whole circle. Not smoothed, which doesn't matter
+    // here: the glow's rings sit next to rings of nearly the same colour. The
+    // band reaches to `outerRadius` itself, overlapping the next ring out by a
+    // pixel so there are no gaps (rings are drawn from the outside in, so the
+    // overlap is drawn over).
+    target(canvas_).fillArc(centreX, centreY, outerRadius, innerRadius, 0, 360, toColour565(colour));
 }
 
 bool Core2Display::drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
