@@ -26,6 +26,15 @@ constexpr int16_t kSidePhotoRadius = 34;
 constexpr int16_t kSidePhotoLeftX = 38;
 constexpr int16_t kSidePhotoRightX = 282;
 
+// A contact's screen: the photo stays where it was on the list. Back arrow
+// top left, history (a little list) top right, play button by the photo.
+constexpr int16_t kTopIconsBottom = 52;   // tap areas for the two top icons
+constexpr int16_t kBackIconRight = 56;
+constexpr int16_t kHistoryIconLeft = 264;
+constexpr int16_t kPlayButtonX = kPhotoX + 50;
+constexpr int16_t kPlayButtonY = kPhotoY + 50;
+constexpr int16_t kPlayButtonRadius = 20;
+
 // Review: the bottom strip is split into three, one per button.
 constexpr int16_t kReviewActionsTop = 170;
 constexpr int16_t kRerecordLeft = 230;  // tap area: top right corner

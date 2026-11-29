@@ -10,8 +10,8 @@
 
 namespace fvb {
 
-// What the child sees and touches: the home screen (one contact at a time),
-// recording, review and history.
+// What the child sees and touches: the contacts list (home), a contact's own
+// screen, recording, review and history.
 //
 // ROUGH DRAFTS (ticket 1.11). These exist so the whole flow can be tried on the
 // laptop. The real look and controls are decided on the device in ticket 2.5.
@@ -23,18 +23,25 @@ namespace fvb {
 //
 // Controls (Left, Middle and Right are the three buttons under the screen):
 //
-//   Home       Left/Right or swipe: previous/next contact. Middle: record.
-//              Tap the photo: play (the oldest unread message, otherwise the
-//              newest message). Tap again to stop. Tap the list icon (top left)
-//              or swipe up: history.
+//   Home       The contacts list, for choosing who to talk to. The current
+//              contact is big in the middle, the previous and next smaller
+//              either side. Left/Right, swipe, or tap a side contact: move.
+//              Middle, or tap the middle contact: open their screen. Nothing
+//              plays or records from here.
+//   Contact    One person. Left, or the back arrow (top left), or swipe right:
+//              back to the list. Middle: record. Right, or tap the photo or play
+//              button: play (the oldest unread message, otherwise the newest).
+//              Press again to stop. Tap the list icon (top right): history.
+//              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
 //   Review     Left: listen. Middle: send. Right: delete. Tap the icon at the
 //              top right: re-record.
 //   Confirm    Right (tick): yes. Left or Middle (cross): no.
-//              Review and confirm left alone for 2 minutes: binned, back home.
+//              Review and confirm left alone for 2 minutes: binned, back to
+//              the contact's screen. Send and delete also go back there.
 //   History    Left/Right: move up/down the list. Middle: play or stop the
 //              highlighted message. Tap a message to play it. Tap the back
-//              arrow or swipe right: home.
+//              arrow or swipe right: back to the contact's screen.
 //
 // Everything here runs from App::tick, so it shares the box's lock with the bot.
 class Screens {
@@ -42,7 +49,8 @@ public:
     enum class Screen : uint8_t {
         Starting,         // name and version, briefly
         NoContacts,       // nobody to talk to yet: a note for the parent
-        Home,
+        Home,     // the contacts list
+        Contact,  // one contact: play, record, history
         Recording,
         Review,
         ConfirmRerecord,
@@ -63,6 +71,9 @@ public:
     // A recording left on review (or its yes/no question) this long with nothing
     // pressed is binned and the box goes home. Not while it's playing back.
     static constexpr uint32_t kReviewTimeoutMs = 2 * 60 * 1000;
+    // A contact's screen left this long with nothing pressed or playing goes
+    // back to the contacts list, so the box shows everyone when it's left alone.
+    static constexpr uint32_t kContactTimeoutMs = 2 * 60 * 1000;
     static constexpr size_t kHistoryRowsShown = 5;
 
     Screens(Hardware& hardware, Storage& storage) : hw_(hardware), storage_(storage) {}
@@ -73,8 +84,7 @@ public:
     // or recording ends, and redraws when needed.
     void tick();
     void handle(const InputEvent& event);
-    // Opens the history screen for the current contact. There's no way in from
-    // the home screen for now (see Screens.cpp).
+    // Opens the history screen for the current contact, from their screen.
     void openHistory();
 
     // ---- For tests ----
@@ -101,11 +111,13 @@ private:
     // ---- Moving between screens ----
     void show(Screen screen);
     void goHome();
+    void goToContact();
     void reloadContacts();
     void moveContact(int step);
 
     // ---- Per-screen input ----
     void handleHome(const InputEvent& event);
+    void handleContact(const InputEvent& event);
     void handleRecording(const InputEvent& event);
     void handleReview(const InputEvent& event);
     void handleConfirm(const InputEvent& event);
@@ -116,7 +128,7 @@ private:
     void stopRecording();
     void sendRecording();
     void binRecording();
-    void playOnHome();
+    void playForContact();
     void playMessage(uint32_t contact, const StoredMessage& message);
     void playRecording();
     void stopPlaying();
@@ -134,6 +146,8 @@ private:
     void drawNoContacts();
     void drawHome();
     void drawSideContact(int step, int16_t x);
+    void drawContact();
+    void drawContactPhoto(const ContactView& view);
     void drawRecording();
     void drawReview();
     void drawConfirm();

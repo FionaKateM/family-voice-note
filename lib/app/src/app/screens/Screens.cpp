@@ -46,17 +46,28 @@ void Screens::tick() {
     if (reviewing && playing_ == Playing::Nothing && now - lastActivity_ >= kReviewTimeoutMs) {
         hw_.log.info("Recording left on review, moved to the bin");
         binRecording();
+        goToContact();
+    }
+
+    if (screen_ == Screen::Contact && playing_ == Playing::Nothing && now - lastActivity_ >= kContactTimeoutMs) {
         goHome();
     }
 
-    if ((screen_ == Screen::Home || screen_ == Screen::NoContacts) && now - lastRefresh_ >= kRefreshMs) {
+    const bool listing = screen_ == Screen::Home || screen_ == Screen::NoContacts || screen_ == Screen::Contact;
+    if (listing && now - lastRefresh_ >= kRefreshMs) {
+        const uint32_t before = currentNumber_;
         reloadContacts();
+        // The person on screen was removed: back to the list, not someone else's screen.
+        if (screen_ == Screen::Contact && currentNumber_ != before) goHome();
         if (screen_ == Screen::NoContacts && !contacts_.empty()) show(Screen::Home);
         if (screen_ == Screen::Home && contacts_.empty()) show(Screen::NoContacts);
         dirty_ = true;
     }
 
-    const bool moving = screen_ == Screen::Recording || playing_ != Playing::Nothing;
+    // The play button pulses on a contact's screen when they have unread messages.
+    const ContactView* shown = current();
+    const bool pulsing = screen_ == Screen::Contact && shown != nullptr && shown->unread > 0;
+    const bool moving = screen_ == Screen::Recording || playing_ != Playing::Nothing || pulsing;
     if (now - lastFrame_ >= kFrameMs) {
         lastFrame_ = now;
         if (screen_ == Screen::Recording) {
@@ -86,6 +97,9 @@ void Screens::handle(const InputEvent& event) {
         case Screen::Home:
             handleHome(event);
             break;
+        case Screen::Contact:
+            handleContact(event);
+            break;
         case Screen::Recording:
             handleRecording(event);
             break;
@@ -114,8 +128,21 @@ void Screens::show(Screen screen) {
 }
 
 void Screens::goHome() {
+    stopPlaying();
     reloadContacts();
     show(contacts_.empty() ? Screen::NoContacts : Screen::Home);
+}
+
+// Back to the current contact's screen, after recording, review or history.
+// If they've been removed in the meantime, back to the list instead.
+void Screens::goToContact() {
+    const uint32_t before = currentNumber_;
+    reloadContacts();
+    if (current() == nullptr || currentNumber_ != before) {
+        goHome();
+        return;
+    }
+    show(Screen::Contact);
 }
 
 // Reads every contact's index file. Fine on the laptop; on the device, with up
@@ -181,7 +208,7 @@ void Screens::handleHome(const InputEvent& event) {
         case InputEvent::Type::ButtonPress:
             if (event.button == Button::Left) moveContact(-1);
             if (event.button == Button::Right) moveContact(1);
-            if (event.button == Button::Middle) startRecording();
+            if (event.button == Button::Middle && current() != nullptr) show(Screen::Contact);
             break;
         case InputEvent::Type::Swipe:
             if (event.swipe == SwipeDirection::Left) moveContact(1);
@@ -189,7 +216,7 @@ void Screens::handleHome(const InputEvent& event) {
             break;
         case InputEvent::Type::Tap:
             if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius)) {
-                playOnHome();
+                show(Screen::Contact);
             } else if (contacts_.size() > 2 &&
                        insideCircle(event.x, event.y, kSidePhotoLeftX, kPhotoY, kSidePhotoRadius)) {
                 moveContact(-1);
@@ -201,7 +228,34 @@ void Screens::handleHome(const InputEvent& event) {
     }
 }
 
-void Screens::playOnHome() {
+// ---------------------------------------------------------------------------
+// A contact's screen
+// ---------------------------------------------------------------------------
+
+void Screens::handleContact(const InputEvent& event) {
+    switch (event.type) {
+        case InputEvent::Type::ButtonPress:
+            if (event.button == Button::Left) goHome();
+            if (event.button == Button::Middle) startRecording();
+            if (event.button == Button::Right) playForContact();
+            break;
+        case InputEvent::Type::Swipe:
+            if (event.swipe == SwipeDirection::Right) goHome();
+            break;
+        case InputEvent::Type::Tap:
+            if (event.x < kBackIconRight && event.y < kTopIconsBottom) {
+                goHome();
+            } else if (event.x >= kHistoryIconLeft && event.y < kTopIconsBottom) {
+                openHistory();
+            } else if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius) ||
+                       insideCircle(event.x, event.y, kPlayButtonX, kPlayButtonY, kPlayButtonRadius + 8)) {
+                playForContact();
+            }
+            break;
+    }
+}
+
+void Screens::playForContact() {
     const ContactView* view = current();
     if (view == nullptr) return;
     if (playing_ != Playing::Nothing) {
@@ -217,11 +271,10 @@ void Screens::playOnHome() {
     playMessage(view->contact.number, it != messages.end() ? *it : messages.back());
 }
 
-// History isn't reachable from the home screen at the moment: the list of
-// times didn't work for a child, and a new way in is still being designed. The
-// screen itself is kept, and this opens it.
+// History, from a contact's screen. Its look is still being designed: the list
+// of times is a placeholder that a child can't read.
 void Screens::openHistory() {
-    if (screen_ != Screen::Home) return;
+    if (screen_ != Screen::Contact) return;
     stopPlaying();
     historySelected_ = 0;
     historyTop_ = 0;
@@ -252,7 +305,7 @@ void Screens::stopRecording() {
         // An accidental tap, or the recording failed. Not worth keeping or binning.
         hw_.log.info("Recording too short (" + std::to_string(recordedMs_) + " ms), thrown away");
         hw_.files.removeFile(paths::kRecording);
-        goHome();
+        goToContact();
         return;
     }
     show(Screen::Review);
@@ -309,7 +362,7 @@ void Screens::sendRecording() {
         return;
     }
     hw_.log.info("Recording saved to the outbox");
-    goHome();
+    goToContact();
 }
 
 void Screens::binRecording() {
@@ -337,9 +390,9 @@ void Screens::handleConfirm(const InputEvent& event) {
         binRecording();
         if (rerecord) {
             startRecording();
-            if (screen_ != Screen::Recording) goHome();  // the mic wouldn't start
+            if (screen_ != Screen::Recording) goToContact();  // the mic wouldn't start
         } else {
-            goHome();
+            goToContact();
         }
     }
 }
@@ -358,7 +411,7 @@ void Screens::handleHistory(const InputEvent& event) {
         case InputEvent::Type::Swipe:
             if (event.swipe == SwipeDirection::Right) {
                 stopPlaying();
-                goHome();
+                goToContact();
             }
             if (event.swipe == SwipeDirection::Up) moveHistorySelection(static_cast<int>(kHistoryRowsShown) - 1);
             if (event.swipe == SwipeDirection::Down) moveHistorySelection(-static_cast<int>(kHistoryRowsShown) + 1);
@@ -367,7 +420,7 @@ void Screens::handleHistory(const InputEvent& event) {
             if (event.y < kHistoryHeader) {
                 if (event.x < kBackRight) {
                     stopPlaying();
-                    goHome();
+                    goToContact();
                 }
             } else {
                 const size_t row = historyTop_ + static_cast<size_t>((event.y - kHistoryHeader) / kHistoryRow);

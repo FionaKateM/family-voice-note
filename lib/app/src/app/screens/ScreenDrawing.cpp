@@ -138,6 +138,7 @@ void Screens::draw() {
         case Screen::Starting: drawStarting(); break;
         case Screen::NoContacts: drawNoContacts(); break;
         case Screen::Home: drawHome(); break;
+        case Screen::Contact: drawContact(); break;
         case Screen::Recording: drawRecording(); break;
         case Screen::Review: drawReview(); break;
         case Screen::ConfirmRerecord:
@@ -192,11 +193,34 @@ void Screens::drawSideContact(int step, int16_t x) {
     if (side.unread > 0) d.fillCircle(static_cast<int16_t>(x + 24), static_cast<int16_t>(kPhotoY - 24), 8, kRed);
 }
 
+// The contact's photo, with the moon if they're asleep and the unread badge.
+// In the same place on the list and on their own screen.
+void Screens::drawContactPhoto(const ContactView& view) {
+    Display& d = hw_.display;
+    drawPhoto(view.contact, kPhotoX, kPhotoY, kPhotoRadius, view.asleep);
+
+    // Asleep: the photo is dimmed and there's a moon by it.
+    if (view.asleep) {
+        d.fillCircle(kPhotoX - 52, kPhotoY - 48, 16, kYellow);
+        d.fillCircle(kPhotoX - 44, kPhotoY - 54, 14, kBackground);
+    }
+
+    // Unread badge, top right of the photo.
+    if (view.unread > 0) {
+        const int16_t bx = kPhotoX + 50;
+        const int16_t by = kPhotoY - 50;
+        d.fillCircle(bx, by, 18, kRed);
+        const std::string count = view.unread > 9 ? "9+" : std::to_string(view.unread);
+        d.drawText(static_cast<int16_t>(bx - d.textWidth(count, 2) / 2), static_cast<int16_t>(by - d.textHeight(2) / 2),
+                   count, kWhite, 2);
+    }
+}
+
+// The contacts list: choosing who to talk to. Nothing plays or records here.
 void Screens::drawHome() {
     Display& d = hw_.display;
     const ContactView* view = current();
     if (view == nullptr) return;
-    const uint64_t now = hw_.clock.millisSinceBoot();
 
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
@@ -206,47 +230,60 @@ void Screens::drawHome() {
     if (contacts_.size() > 1) drawSideContact(1, kSidePhotoRightX);
     if (contacts_.size() > 2) drawSideContact(-1, kSidePhotoLeftX);
 
-    drawPhoto(view->contact, kPhotoX, kPhotoY, kPhotoRadius, view->asleep);
+    drawContactPhoto(*view);
+    centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
 
-    // Asleep: the photo is dimmed and there's a moon by it.
-    if (view->asleep) {
-        d.fillCircle(kPhotoX - 52, kPhotoY - 48, 16, kYellow);
-        d.fillCircle(kPhotoX - 44, kPhotoY - 54, 14, kBackground);
+    // What the buttons do: move either way, and open (a ring, like a tap).
+    if (contacts_.size() > 1) {
+        playTriangle(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
+        playTriangle(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
+    }
+    d.fillCircle(kButtonX[1], kButtonHintY, 14, kWhite);
+    d.fillCircle(kButtonX[1], kButtonHintY, 10, kBackground);
+    d.fillCircle(kButtonX[1], kButtonHintY, 5, kWhite);
+}
+
+// One contact's own screen: play, record, history and back.
+void Screens::drawContact() {
+    Display& d = hw_.display;
+    const ContactView* view = current();
+    if (view == nullptr) return;
+    const uint64_t now = hw_.clock.millisSinceBoot();
+
+    d.clear();
+    d.fillRect(0, 0, kWidth, kHeight, kBackground);
+
+    // Back to the list: an arrow, top left.
+    playTriangle(d, 22, 28, 12, false, kGrey);
+    d.fillRect(26, 24, 20, 8, kGrey);
+
+    // History: a little list, top right.
+    for (int i = 0; i < 3; ++i) {
+        d.fillRect(274, static_cast<int16_t>(14 + i * 10), 6, 6, kGrey);
+        d.fillRect(284, static_cast<int16_t>(14 + i * 10), 22, 6, kGrey);
     }
 
-    // Unread badge, top right of the photo.
-    if (view->unread > 0) {
-        const int16_t bx = kPhotoX + 50;
-        const int16_t by = kPhotoY - 50;
-        d.fillCircle(bx, by, 18, kRed);
-        const std::string count = view->unread > 9 ? "9+" : std::to_string(view->unread);
-        d.drawText(static_cast<int16_t>(bx - d.textWidth(count, 2) / 2), static_cast<int16_t>(by - d.textHeight(2) / 2),
-                   count, kWhite, 2);
-    }
+    drawContactPhoto(*view);
 
     // Play button, bottom right of the photo. Pulses when there's something unread.
     if (view->hasMessages) {
-        const int16_t px = kPhotoX + 50;
-        const int16_t py = kPhotoY + 50;
         const bool playingHere = playing_ == Playing::Message && playingContact_ == view->contact.number;
-        int16_t radius = 20;
-        if (view->unread > 0 && !playingHere) radius = static_cast<int16_t>(20 + (now / 300) % 2 * 3);
-        d.fillCircle(px, py, radius, playingHere ? kBlue : kWhite);
+        int16_t radius = kPlayButtonRadius;
+        if (view->unread > 0 && !playingHere) radius = static_cast<int16_t>(kPlayButtonRadius + (now / 300) % 2 * 3);
+        d.fillCircle(kPlayButtonX, kPlayButtonY, radius, playingHere ? kBlue : kWhite);
         if (playingHere) {
-            stopSquare(d, px, py, 7, kWhite);
+            stopSquare(d, kPlayButtonX, kPlayButtonY, 7, kWhite);
         } else {
-            playTriangle(d, static_cast<int16_t>(px + 2), py, 9, true, kBlue);
+            playTriangle(d, static_cast<int16_t>(kPlayButtonX + 2), kPlayButtonY, 9, true, kBlue);
         }
     }
 
     centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
 
-    // What the buttons do.
-    if (contacts_.size() > 1) {
-        playTriangle(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
-        playTriangle(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
-    }
+    // What the buttons do: back, record, play.
+    playTriangle(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
     recordIcon(d, kButtonX[1], kButtonHintY, 16);
+    if (view->hasMessages) playTriangle(d, kButtonX[2], kButtonHintY, 12, true, kWhite);
 }
 
 void Screens::drawRecording() {
