@@ -25,3 +25,6 @@ Thumbs.db
 
 # Saved serial port output (pio device monitor -f log2file)
 *.log
+
+# Screen previews (scripts/render-screens.sh)
+render-out/

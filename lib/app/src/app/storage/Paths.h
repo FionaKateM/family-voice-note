@@ -15,7 +15,7 @@ namespace fvb {
 //   /outbox/<n>.txt               one file per message waiting to send
 //   /jobs/<n>.txt                 other Telegram work waiting: downloads, 👀
 //                                 reactions, monitor copies, notices
-//   /bin/<date>-<time>-c<n>-<name>.mp3   deleted and re-recorded recordings
+//   /bin/<date>-<time>-c<n>-<name>.mp3   deleted and abandoned recordings
 //   /work/                        files being recorded or downloaded
 //
 // <n> for contacts is the box's own number for that person (1, 2, 3...), never

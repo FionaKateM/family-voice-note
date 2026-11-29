@@ -168,6 +168,12 @@ void Core2Audio::setVolume(uint8_t percent) {
     M5.Speaker.setVolume(static_cast<uint8_t>(volume_ * kMaxSpeakerVolume / 100));
 }
 
+void Core2Audio::beep(uint16_t hz, uint32_t ms) {
+    if (recording_.load() || playing_.load()) return;
+    if (!M5.Speaker.isEnabled() || !M5.Speaker.isRunning()) M5.Speaker.begin();
+    M5.Speaker.tone(hz, ms, kChannel);
+}
+
 void Core2Audio::setError(const std::string& error) {
     stats_.lastError = error;
     log_.error("Sound: " + error);

@@ -124,36 +124,100 @@ void Core2Display::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, Colour c
     target(canvas_).fillRect(x, y, w, h, toColour565(colour));
 }
 
+// Circles, triangles and lines are anti-aliased: their edges blend into what's
+// behind them, rather than stepping pixel by pixel.
 void Core2Display::fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) {
     BusLock lock;
-    target(canvas_).fillCircle(centreX, centreY, radius, toColour565(colour));
+    target(canvas_).fillSmoothCircle(centreX, centreY, radius, toColour565(colour));
 }
 
 void Core2Display::fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                                 Colour colour) {
     BusLock lock;
-    target(canvas_).fillTriangle(x0, y0, x1, y1, x2, y2, toColour565(colour));
+    auto& gfx = target(canvas_);
+    const uint16_t c = toColour565(colour);
+    gfx.fillTriangle(x0, y0, x1, y1, x2, y2, c);
+    // There's no smooth triangle, so smooth its edges with thin smooth lines.
+    gfx.drawSmoothLine(x0, y0, x1, y1, c);
+    gfx.drawSmoothLine(x1, y1, x2, y2, c);
+    gfx.drawSmoothLine(x2, y2, x0, y0, c);
 }
+
+void Core2Display::fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t radius, Colour colour) {
+    BusLock lock;
+    const int16_t most = static_cast<int16_t>((w < h ? w : h) / 2);
+    target(canvas_).fillSmoothRoundRect(x, y, w, h, radius < most ? radius : most, toColour565(colour));
+}
+
+void Core2Display::drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) {
+    BusLock lock;
+    target(canvas_).drawWideLine(static_cast<int32_t>(std::lround(x0)), static_cast<int32_t>(std::lround(y0)),
+                                 static_cast<int32_t>(std::lround(x1)), static_cast<int32_t>(std::lround(y1)),
+                                 thickness / 2, toColour565(colour));
+}
+
+namespace {
+
+// Text in smooth fonts. The screens ask for sizes 1 to 6 (the built-in pixel
+// font's sizes, 8 pixels high per size); each is the nearest real size of
+// DejaVu Sans, never scaled. DejaVu only has plain English letters, so text with
+// anything else in it (accents, other alphabets) uses IPA Gothic, which has
+// them, at the nearest size.
+bool plainAscii(const std::string& text) {
+    for (unsigned char c : text) {
+        if (c >= 0x80) return false;
+    }
+    return true;
+}
+
+const lgfx::IFont* fontFor(const std::string& text, uint8_t size) {
+    if (plainAscii(text)) {
+        switch (size) {
+            case 0:
+            case 1: return &fonts::DejaVu9;
+            case 2: return &fonts::DejaVu18;
+            case 3: return &fonts::DejaVu24;
+            case 4: return &fonts::DejaVu40;
+            case 5: return &fonts::DejaVu40;
+            case 6: return &fonts::DejaVu56;
+            default: return &fonts::DejaVu72;
+        }
+    }
+    switch (size) {
+        case 0:
+        case 1: return &fonts::lgfxJapanGothicP_12;
+        case 2: return &fonts::lgfxJapanGothicP_20;
+        case 3: return &fonts::lgfxJapanGothicP_24;
+        case 4: return &fonts::lgfxJapanGothicP_32;
+        default: return &fonts::lgfxJapanGothicP_40;
+    }
+}
+
+}  // namespace
 
 void Core2Display::drawText(int16_t x, int16_t y, const std::string& text, Colour colour, uint8_t size) {
     BusLock lock;
     auto& gfx = target(canvas_);
+    gfx.setFont(fontFor(text, size));
+    gfx.setTextSize(1);
+    gfx.setTextDatum(textdatum_t::top_left);
     gfx.setTextColor(toColour565(colour));  // no background, so text can sit on shapes
-    gfx.setTextSize(size);
     gfx.drawString(text.c_str(), x, y);
 }
 
 int16_t Core2Display::textWidth(const std::string& text, uint8_t size) const {
     BusLock lock;
     auto& gfx = target(canvas_);
-    gfx.setTextSize(size);
+    gfx.setFont(fontFor(text, size));
+    gfx.setTextSize(1);
     return static_cast<int16_t>(gfx.textWidth(text.c_str()));
 }
 
 int16_t Core2Display::textHeight(uint8_t size) const {
     BusLock lock;
     auto& gfx = target(canvas_);
-    gfx.setTextSize(size);
+    gfx.setFont(fontFor("A", size));
+    gfx.setTextSize(1);
     return static_cast<int16_t>(gfx.fontHeight());
 }
 
@@ -236,9 +300,15 @@ M5Canvas* makePhoto(const std::string& path, int16_t radius, bool dimmed) {
 
 }  // namespace
 
+// Each photo is decoded once, at the size of the big photo on the contacts
+// list, and kept. Other sizes (the side contacts, the top bar, the sizes in
+// between while the list slides) are scaled down from it, smoothly. Decoding
+// is the slow part, so it never happens mid-slide.
+constexpr int16_t kPhotoDecodeRadius = 82;
+
 bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) {
     if (radius <= 0) return false;
-    const std::string key = path + "|" + std::to_string(radius) + (dimmed ? "|dim" : "");
+    const std::string key = path + (dimmed ? "|dim" : "");
     struct stat st;
     if (stat(("/sd" + path).c_str(), &st) != 0) return false;
     const int64_t fileSize = st.st_size;
@@ -256,7 +326,7 @@ bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t c
         found = nullptr;
     }
     if (found == nullptr) {
-        M5Canvas* sprite = makePhoto(path, radius, dimmed);
+        M5Canvas* sprite = makePhoto(path, kPhotoDecodeRadius, dimmed);
         if (sprite == nullptr) return false;
         if (oldest->sprite != nullptr) delete static_cast<M5Canvas*>(oldest->sprite);
         oldest->key = key;
@@ -267,7 +337,77 @@ bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t c
     found->lastUsed = ++photoUses_;
 
     BusLock lock;
-    static_cast<M5Canvas*>(found->sprite)->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+    auto* sprite = static_cast<M5Canvas*>(found->sprite);
+    if (radius == kPhotoDecodeRadius) {
+        sprite->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+    } else {
+        const float zoom = static_cast<float>(radius) / kPhotoDecodeRadius;
+        sprite->pushRotateZoomWithAA(&target(canvas_), centreX, centreY, 0, zoom, zoom, kTransparent);
+    }
+    return true;
+}
+
+bool Core2Display::drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
+                               Colour colour) {
+    // DejaVu Sans at its own size, never scaled, so the edges stay smooth.
+    // The fonts only have plain letters and numbers; anything else falls back.
+    if (letter.size() != 1 || static_cast<unsigned char>(letter[0]) < 0x21 ||
+        static_cast<unsigned char>(letter[0]) > 0x7E) {
+        return false;
+    }
+    const lgfx::GFXfont* font = &fonts::DejaVu18;
+    int fontIndex = 18;
+    if (radius >= 60) {
+        font = &fonts::DejaVu72;
+        fontIndex = 72;
+    } else if (radius >= 30) {
+        font = &fonts::DejaVu40;
+        fontIndex = 40;
+    } else if (radius >= 24) {
+        font = &fonts::DejaVu24;
+        fontIndex = 24;
+    }
+
+    BusLock lock;
+    const std::string key = letter + "|" + std::to_string(fontIndex);
+    const InkCentre* found = nullptr;
+    for (const auto& c : inkCentres_) {
+        if (c.key == key) found = &c;
+    }
+    if (found == nullptr) {
+        // Draw it once off-screen and find where the ink is.
+        M5Canvas scratch(&M5.Display);
+        scratch.setColorDepth(1);
+        const int16_t size = static_cast<int16_t>(fontIndex * 3 / 2);
+        if (scratch.createSprite(size, size) == nullptr) return false;
+        scratch.fillSprite(0);
+        scratch.setFont(font);
+        scratch.setTextDatum(textdatum_t::top_left);
+        scratch.setTextColor(1);
+        scratch.drawString(letter.c_str(), 0, 0);
+        int16_t minX = size, minY = size, maxX = -1, maxY = -1;
+        for (int16_t y = 0; y < size; ++y) {
+            for (int16_t x = 0; x < size; ++x) {
+                if (scratch.readPixel(x, y) == 0) continue;
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+            }
+        }
+        scratch.deleteSprite();
+        if (maxX < 0) return false;  // nothing drawn
+        inkCentres_.push_back(InkCentre{key, static_cast<int16_t>((minX + maxX + 1) / 2),
+                                        static_cast<int16_t>((minY + maxY + 1) / 2)});
+        found = &inkCentres_.back();
+    }
+
+    auto& gfx = target(canvas_);
+    gfx.setFont(font);
+    gfx.setTextDatum(textdatum_t::top_left);
+    gfx.setTextSize(1);
+    gfx.setTextColor(toColour565(colour));
+    gfx.drawString(letter.c_str(), centreX - found->dx, centreY - found->dy);
     return true;
 }
 

@@ -71,25 +71,39 @@ public:
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, Colour colour) override;
     void fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) override;
     void fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2, Colour colour) override;
+    void drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) override;
+    void fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t radius, Colour colour) override;
     void drawText(int16_t x, int16_t y, const std::string& text, Colour colour = Colour{255, 255, 255},
                   uint8_t size = 2) override;
     int16_t textWidth(const std::string& text, uint8_t size = 2) const override;
     int16_t textHeight(uint8_t size = 2) const override;
     void present() override;
     bool drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) override;
+    bool drawInitial(const std::string& letter, int16_t centreX, int16_t centreY, int16_t radius,
+                     Colour colour) override;
 
 private:
     // A photo already decoded and cropped to a circle, so redrawing the home
     // screen every second doesn't decode the JPEG every time.
     struct CachedPhoto {
-        std::string key;     // path, size and dimmed
+        std::string key;     // path, and whether it's dimmed
         int64_t fileSize = 0;  // to notice when the photo is replaced
         void* sprite = nullptr;  // an M5Canvas
         uint32_t lastUsed = 0;
     };
-    static constexpr int kPhotoCacheSize = 6;
+    // Enough for every contact at both sizes, so swiping never waits on a decode.
+    static constexpr int kPhotoCacheSize = 24;
     CachedPhoto photos_[kPhotoCacheSize];
     uint32_t photoUses_ = 0;
+
+    // Where each letter's ink sits, measured once per letter and size, so it
+    // can be centred exactly: key "<letter>|<font>", value its centre's offset
+    // from the point it's drawn at.
+    struct InkCentre {
+        std::string key;
+        int16_t dx = 0, dy = 0;
+    };
+    std::vector<InkCentre> inkCentres_;
 
     void* canvas_ = nullptr;  // an M5Canvas, kept out of this header
     uint8_t brightness_ = 70;

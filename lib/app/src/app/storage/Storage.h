@@ -45,7 +45,7 @@ public:
     // first time, queues the 👀 reaction on it in Telegram.
     bool markHeard(uint32_t contact, uint32_t messageId);
 
-    // The child pressed delete or re-record. Moves the recording to the bin.
+    // The child deleted a recording, or left it on review. Moves it to the bin.
     // Returns the bin path, or "" on failure.
     std::string binRecording(uint32_t contact, const std::string& recordingPath, int64_t now);
 

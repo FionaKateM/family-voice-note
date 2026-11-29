@@ -28,9 +28,10 @@
 
 ### Contacts
 
-- One contact on screen at a time, with their photo. Move between them by swiping or with the buttons.
-- **Unread messages:** a badge on that contact's photo, and the LEDs pulse. When on a contact with unread messages, make it obvious how to play them.
-- **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo shows they're asleep. The child can still send to them. It's up to the contact to silence their phone.
+- **The contacts list (home screen):** the current contact big in the middle with their photo, and the previous and next contacts smaller either side, half off the screen, so the child can see the list carries on and where swiping goes. Moving along slides the list: the next contact grows into the middle as the current one shrinks to the side (about a quarter of a second). The list wraps round. Move by swiping, tapping a side contact, tapping the arrows, or with the left and right buttons. Tap the middle contact (or the ring, or the middle button) to open them. Nothing plays or records from the list. (Decided on the device in ticket 2.5.)
+- **A contact's screen:** laid out like a chat. A bar along the top with a back arrow on the left and their name and small photo on the right. Under it, their voice notes as bubbles: theirs on the left, the child's on the right, newest at the bottom, three at a time. Tap a bubble to play it. The buttons under the screen scroll up (older) and down (newer), either side of record; the arrows can be tapped too. It opens at the oldest unheard message, so nothing unheard is off the screen; after sending, it shows the newest. Tapping the name or photo in the bar opens a pop-up for grown-ups: the time where they are (with the day, if it's a different day there), whether they're asleep or awake and when that changes, how many messages each way are on the box (and how many are waiting to send), and when the last one was. Any tap or button closes it, and does nothing else. Recording and review come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
+- **Unread messages:** on the list, a badge on that contact's photo (a count on the middle one, a red dot on the side ones), and the LEDs pulse. On a contact's screen, a red dot on each unheard bubble, and on the down arrow if there are unheard ones further down.
+- **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo is dimmed with "Zzz" by it. The child can still send to them. It's up to the contact to silence their phone.
 
 ### Recording
 
@@ -40,16 +41,16 @@
 
 ### Review (after recording)
 
-- Listen back, send, re-record, delete.
-- Re-record and delete need a confirmation that works without reading. Both move the recording to the bin rather than deleting it.
-- Send saves the recording to the outbox and goes straight back to the home screen. Sending happens in the background.
+- Listen back, send, delete. (Re-record was taken out in ticket 2.5: delete, then record again.)
+- Delete needs a confirmation that works without reading. It moves the recording to the bin rather than deleting it.
+- Send saves the recording to the outbox and goes straight back to the contact's screen. Sending happens in the background.
 - Once sent, the child can't delete a message.
-- If review is left alone for 2 minutes (nothing pressed, nothing playing), the recording goes to the bin and the box returns to the home screen. A parent can still get it back with `/trash getlast`. (Decided in ticket 1.11; tune on the device.)
+- If review is left alone for 2 minutes (nothing pressed, nothing playing), the recording goes to the bin and the box returns to the contact's screen. A parent can still get it back with `/trash getlast`. (Decided in ticket 1.11; tune on the device.)
 
 ### Listening
 
-- Play the current contact's oldest unread message, so none get skipped. If everything has been heard, play their latest message. (Changed in ticket 1.11 from "the latest message", which would skip earlier unread ones.)
-- History: a scrollable list of past messages with that contact, sent and received, tap to play.
+- The child plays a message by tapping its bubble on the contact's screen. The screen opens at the oldest unheard message, so none get skipped. (Decided on the device in ticket 2.5; this replaced a play button and a separate history screen.)
+- The conversation scrolls back through every message still on the box, sent and received.
 - When the child plays a received message to the end, the sender gets a reaction on their message in Telegram (👀). Telegram only allows reactions from a fixed list of emoji; 👀 is on it (confirmed in ticket 1.3).
   - Only the first time a message is heard. If the box is offline, the 👀 waits and goes when it's back. If Telegram turns it down (for example the sender deleted their message), it's dropped. (Ticket 1.7.)
 
@@ -60,7 +61,13 @@
   - Each level alerts once. It can alert again once the battery has gone 5% above it, normally by being charged, so a wobbly reading doesn't repeat it. A restart doesn't repeat it either.
   - Nothing is sent while the box is plugged in. A box switched on at 8% gets one alert (for 10%), not two.
   - During quiet hours admins are still told straight away, but the sound and lights wait until quiet hours end.
-- **Volume:** the child can change voice note volume on the device. The alert volume (chimes, low battery) can only be changed by an admin.
+- **Unplugged:** if the box has been running on battery for 30 minutes (one named value in the code, so it can become an admin setting later), admins get a Telegram message: "[Child]'s box isn't plugged in. It has [n]% battery left." This is so a parent notices before it runs flat, because once it's off it can't tell anyone.
+  - Once each time it's unplugged. It can come again only after the box has been plugged back in for at least 5 minutes, so a loose cable doesn't repeat it.
+  - Sent at any time of day, including quiet hours (admins only; nothing shows on the box).
+- **Switching off:** when the battery reaches 3%, admins get "[Child]'s box is switching off now because its battery is empty. Plug it in and it will pick up messages sent in the last 24 hours." The box then saves what it's doing and switches itself off cleanly.
+  - Once per discharge. If the box is offline at the time, the message can't be sent; the offline alert (section 7) covers that when it comes back.
+- **Why there's no alert while it's off:** there's no server, so nothing else can notice the box has gone quiet. The unplugged and switching-off messages are the warning beforehand, and the offline alert is the report afterwards.
+- **Volume:** the child can change voice note volume on the device, from a Volume item (a speaker) in the contacts list, after the last contact. It has ten bars, minus, done and plus, goes from 10% to 100% in steps of 10, and beeps at the new volume on each press. It's the same setting as an admin's `/volume`, so the latest change from either wins. A change takes effect from the next message played, never partway through one. The alert volume (chimes, low battery) can only be changed by an admin. Nothing else is set on the box: everything else is for grown-ups, in Telegram.
 - **Hearing safety:** hard cap on maximum loudness, whatever the settings. Target no more than 80 to 85 dBA at 0.5 m. Check with a sound meter app.
 - **Levelling:** quiet and loud senders are evened out so they sound roughly the same. The same applies to the mic, so the child's voice comes through clearly whether they're close or far away.
 
@@ -97,8 +104,8 @@
   - Gaps double from 5 seconds up to 15 minutes, or longer if Telegram asks the box to slow down. The child's recordings are never given up on.
   - Recordings to one contact always arrive in the order the child sent them. A problem sending to one contact doesn't hold up the others.
   - If Telegram says a contact can't be reached (usually because they've blocked or stopped the bot), all admins are told once, and the box keeps trying every hour in case the contact starts the bot again. (Ticket 1.7.)
-- **Folders:** everything is stored by contact, with a small index file per contact so history loads without scanning the card. A recording appears in the child's history as soon as they press Send, marked as waiting until Telegram has it.
-- **Bin:** deleted and re-recorded recordings go to a hidden bin, named with the date, time and contact. Anything older than 30 days is permanently removed. Recordings binned before the clock was ever set are kept, because their real age is unknown.
+- **Folders:** everything is stored by contact, with a small index file per contact so the conversation loads without scanning the card. A recording appears in the conversation as soon as the child presses Send, marked as waiting until Telegram has it.
+- **Bin:** deleted recordings, and ones left on review, go to a hidden bin, named with the date, time and contact. Anything older than 30 days is permanently removed. Recordings binned before the clock was ever set are kept, because their real age is unknown.
 - **Limits:** up to 30 contacts, 10 admins and 10 monitors per device.
 - **Keeping messages:** messages older than a set number of days (default 60, 0 means keep forever) are removed from the device. They stay in Telegram on family members' phones. (Ticket 1.9.)
   - Messages the child hasn't heard yet, and recordings still waiting to send, are kept however old they are.
@@ -166,7 +173,7 @@
    - If the clock hasn't been set yet when the link is made, it doesn't run out by time.
 3. The person taps the link. Telegram opens the bot and presses Start for them.
 4. The bot takes them through setup, using tap buttons wherever possible:
-   - What [child] calls you (e.g. Granny). Typed. Up to 30 characters, and not the same as another contact's name.
+   - What [child] calls you (e.g. Granny). Typed. Up to 14 characters, which is what fits at full size on the box's screen (tried on the device in ticket 2.5), and not the same as another contact's name.
    - Your country and timezone. The box's own country and other contacts' countries are offered as buttons first, then "Another country" leads to an A to Z list. Typing the country's name also works. Countries with more than one timezone then ask for the nearest city.
    - Your sleep hours (default 9pm to 9am). [Keep these] or [Change], which shows hour buttons for bedtime and then waking time.
    - Your photo: use your Telegram profile picture or send a different one. Photos sent as files are turned down with a prompt to send them as a normal photo. Download the size closest to 320px wide. The photo is required, because the child can't read and tells people apart by their photos. There's no way to skip it.
@@ -209,7 +216,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 
 - Removing anyone asks for confirmation first. When an admin is removed, the other admins and the person removed are told. Removed contacts and monitors aren't messaged at the time (a removed contact who gets in touch later is told the box isn't taking their voice notes, see section 9).
 - Voice volume can be set from 10% to 100%, so it can't be turned down to silent by mistake. Alert volume can go down to 0%.
-- The child's name can be up to 30 characters, the same as contact names.
+- The child's name can be up to 30 characters. (It's only used in bot messages, not on the box's screen, so it doesn't need the 14-character limit contact names have.)
 
 | Setting | What it does | Default |
 | --- | --- | --- |
@@ -223,6 +230,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 | Max recording | Longest single voice note (10 to 900 seconds) | 360 seconds |
 | Keep messages | Days before messages are removed from the device (0 to 3650, 0 means forever) | 60 |
 | Child's name | Used in bot messages | From setup file |
+| Swipes | On or off. Off means the screens work by buttons and taps only, for a child who finds swiping hard. Everything a swipe does must also be possible without one. (`/swipes on` or `off`) | On |
 | Status (`/status`) | Battery and charging, Wi-Fi strength, storage used (MB and %), firmware version, messages waiting to send | |
 | Last deleted (`/trash getlast`) | Sends the admin the most recent recording from the bin | |
 | Update (`/update`, or the Update button) | See section 13 | |

@@ -34,7 +34,9 @@ public:
     uint32_t stopRecording() override { recording.clear(); return nextRecordingMs; }
     bool isRecording() const override { return !recording.empty(); }
     uint8_t inputLevel() const override { return level; }
+    void beep(uint16_t, uint32_t) override { ++beepCount; }
 
+    int beepCount = 0;
     std::string playing;
     std::string recording;
     uint8_t volume = 0;
