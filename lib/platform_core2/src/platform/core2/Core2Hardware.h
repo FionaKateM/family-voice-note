@@ -2,9 +2,9 @@
 
 // Core2 versions of the hardware interfaces.
 //
-// Everything except audio and installing updates is real as of ticket 2.1
-// (bring-up). Audio comes in ticket 2.2 and installing updates in 2.7; until
-// then those are placeholders.
+// Everything except installing updates is real as of ticket 2.2. Sound is in
+// Core2Audio.h. Installing updates comes in ticket 2.7; until then it's a
+// placeholder.
 
 #include "hal/FirmwareInstaller.h"
 #include "hal/Hardware.h"
@@ -13,6 +13,18 @@
 #include <vector>
 
 namespace fvb {
+
+// The screen and the SD card share one connection (the SPI bus). Anything that
+// uses either holds this lock for as long as it needs the bus, so two tasks
+// (the screen on one, sound or Telegram on another) never use it at once.
+// It can be taken again by a task that already holds it.
+class BusLock {
+public:
+    BusLock();
+    ~BusLock();
+    BusLock(const BusLock&) = delete;
+    BusLock& operator=(const BusLock&) = delete;
+};
 
 class Core2Clock : public Clock {
 public:
@@ -79,8 +91,7 @@ private:
 // ---- SD card ----
 
 // The microSD card, formatted FAT32. Shares its connection (the SPI bus) with
-// the screen; that's fine while everything runs on one task. Ticket 2.3 adds
-// locking when Telegram moves onto its own task.
+// the screen, so every method holds the BusLock.
 class Core2FileStorage : public FileStorage {
 public:
     // Call once after M5.begin(). Returns false if there's no card, or it can't be read.
@@ -167,18 +178,6 @@ public:
 std::string core2Description();
 
 // ---- Placeholders ----
-
-class Core2PlaceholderAudio : public Audio {
-public:
-    bool play(const std::string&) override { return false; }
-    void stopPlayback() override {}
-    bool isPlaying() const override { return false; }
-    void setVolume(uint8_t) override {}
-    bool startRecording(const std::string&) override { return false; }
-    uint32_t stopRecording() override { return 0; }
-    bool isRecording() const override { return false; }
-    uint8_t inputLevel() const override { return 0; }
-};
 
 
 // Installing over the air comes in ticket 2.7 (using the ESP32's two app

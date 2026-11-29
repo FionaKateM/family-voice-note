@@ -10,6 +10,7 @@
 
 #include "app/App.h"
 #include "app/Version.h"
+#include "platform/core2/Core2Audio.h"
 #include "platform/core2/Core2Hardware.h"
 
 namespace {
@@ -18,7 +19,6 @@ namespace {
 // this with the full Wi-Fi setup (the setup hotspot when none work).
 constexpr uint32_t kWifiTryMs = 15000;
 
-fvb::Core2PlaceholderAudio audio;
 fvb::Core2Display display;
 fvb::Core2FileStorage files;
 fvb::Core2SettingsStore settings;
@@ -28,6 +28,7 @@ fvb::Core2Leds leds;
 fvb::Core2Power power;
 fvb::Core2Input input;
 fvb::Core2SerialLogger logger;
+fvb::Core2Audio audio(logger);
 
 fvb::Hardware hardware{audio, display, files, settings, network, clock_, leds, power, input, logger};
 fvb::App app(hardware);
@@ -57,6 +58,7 @@ void setup() {
     if (!settings.begin()) logger.error("Internal memory (NVS) couldn't be opened");
     if (!files.begin()) logger.warning("No SD card found");
     leds.begin();
+    audio.begin();
 
     app.begin();  // reads setup.txt from the SD card, if there is one
     joinKnownWifi();

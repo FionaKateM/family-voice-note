@@ -1,0 +1,6 @@
+{
+  "name": "shine",
+  "description": "Shine MP3 encoder (fixed point), from https://github.com/pschatzmann/codec-shine (src/lib, version 3.1.1). LGPL 2, see COPYING. Used on the device only.",
+  "frameworks": "*",
+  "platforms": "*"
+}

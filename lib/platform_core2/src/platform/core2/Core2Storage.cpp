@@ -60,16 +60,19 @@ Preferences prefs;
 // ---- SD card ----
 
 bool Core2FileStorage::begin() {
+    BusLock lock;
     mounted_ = SD.begin(kSdChipSelect, SPI, kSdSpeedHz);
     return mounted_;
 }
 
 bool Core2FileStorage::exists(const std::string& path) const {
+    BusLock lock;
     if (!mounted_ || !validPath(path)) return false;
     return SD.exists(path.c_str());
 }
 
 bool Core2FileStorage::readFile(const std::string& path, std::string& contents) const {
+    BusLock lock;
     if (!mounted_ || !validPath(path)) return false;
     File f = SD.open(path.c_str(), FILE_READ);
     if (!f) return false;
@@ -94,6 +97,7 @@ bool Core2FileStorage::readFile(const std::string& path, std::string& contents) 
 }
 
 bool Core2FileStorage::write(const std::string& path, const std::string& contents, bool append) {
+    BusLock lock;
     if (!mounted_ || !validPath(path) || path == "/") return false;
     if (!makeDir(parentOf(path))) return false;
     File f = SD.open(path.c_str(), append ? FILE_APPEND : FILE_WRITE);
@@ -104,19 +108,23 @@ bool Core2FileStorage::write(const std::string& path, const std::string& content
 }
 
 bool Core2FileStorage::writeFile(const std::string& path, const std::string& contents) {
+    BusLock lock;
     return write(path, contents, false);
 }
 
 bool Core2FileStorage::appendFile(const std::string& path, const std::string& contents) {
+    BusLock lock;
     return write(path, contents, true);
 }
 
 bool Core2FileStorage::removeFile(const std::string& path) {
+    BusLock lock;
     if (!mounted_ || !validPath(path) || isDirectory(path)) return false;
     return SD.remove(path.c_str());
 }
 
 bool Core2FileStorage::renameFile(const std::string& from, const std::string& to) {
+    BusLock lock;
     if (!mounted_ || !validPath(from) || !validPath(to)) return false;
     if (!SD.exists(from.c_str())) return false;
     if (!makeDir(parentOf(to))) return false;
@@ -126,6 +134,7 @@ bool Core2FileStorage::renameFile(const std::string& from, const std::string& to
 }
 
 int64_t Core2FileStorage::fileSize(const std::string& path) const {
+    BusLock lock;
     if (!mounted_ || !validPath(path)) return -1;
     File f = SD.open(path.c_str(), FILE_READ);
     if (!f) return -1;
@@ -135,6 +144,7 @@ int64_t Core2FileStorage::fileSize(const std::string& path) const {
 }
 
 bool Core2FileStorage::makeDir(const std::string& path) {
+    BusLock lock;
     if (!mounted_ || !validPath(path)) return false;
     if (path == "/") return true;
     // Make each folder on the way down.
@@ -156,6 +166,7 @@ bool Core2FileStorage::makeDir(const std::string& path) {
 }
 
 bool Core2FileStorage::removeTree(const std::string& path) {
+    BusLock lock;
     File dir = SD.open(path.c_str());
     if (!dir) return false;
     if (!dir.isDirectory()) {
@@ -175,6 +186,7 @@ bool Core2FileStorage::removeTree(const std::string& path) {
 }
 
 bool Core2FileStorage::removeDir(const std::string& path) {
+    BusLock lock;
     if (!mounted_ || !validPath(path) || path == "/") return false;  // never remove the whole card
     std::string p = path;
     while (p.size() > 1 && p.back() == '/') p.pop_back();
@@ -183,6 +195,7 @@ bool Core2FileStorage::removeDir(const std::string& path) {
 }
 
 std::vector<std::string> Core2FileStorage::listDir(const std::string& path) const {
+    BusLock lock;
     std::vector<std::string> names;
     if (!mounted_ || !validPath(path)) return names;
     File dir = SD.open(path.c_str());
@@ -198,9 +211,15 @@ std::vector<std::string> Core2FileStorage::listDir(const std::string& path) cons
     return names;
 }
 
-uint64_t Core2FileStorage::totalBytes() const { return mounted_ ? SD.totalBytes() : 0; }
+uint64_t Core2FileStorage::totalBytes() const {
+    BusLock lock;
+    return mounted_ ? SD.totalBytes() : 0;
+}
 
-uint64_t Core2FileStorage::usedBytes() const { return mounted_ ? SD.usedBytes() : 0; }
+uint64_t Core2FileStorage::usedBytes() const {
+    BusLock lock;
+    return mounted_ ? SD.usedBytes() : 0;
+}
 
 // ---- Internal memory ----
 
