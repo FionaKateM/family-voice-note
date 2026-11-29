@@ -66,7 +66,7 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 **2.10 Idle dim, unread glow and asleep.** Decided 29 Nov 2026, built on branch `screens-dim-glow-zzz` (requirements section 4):
 - Idle dim: after a set time with no taps or presses (default 1 minute; admins set 30 seconds to 10 minutes with Screen dim in `/settings` or `/idledim`), the screen dims and shows a holding screen ("<name>'s voice box", white on black). The next tap or press only takes it away and brightens the screen, and does nothing else. On waking, a recording on review stays there; otherwise the contacts list, on the first contact with unread messages, or the one it was last on. The time doesn't count while playing or recording. A new message brightens the screen and restarts the time. Quiet hours aren't affected.
 - A recording left on review is no longer binned after 2 minutes: it waits until the child sends or deletes it.
-- Unread: a gentle gold glow (red was tried first and didn't work) behind the photo of every contact with unread messages, middle or side. The count badge is only on the middle contact; side contacts get no badge or dot.
+- Unread: a gentle white glow (red and gold were tried first and didn't work) behind the photo of every contact with unread messages, middle or side. The count badge is only on the middle contact; side contacts get no badge or dot.
 - Asleep: a small "Zzz" on top of the darkened photo, following the inside of its bottom left edge, clear of the unread badge.
 - To tune on the device: how dim it goes (`kDimBrightness`, 15% to start) and how strong the glow is.
 

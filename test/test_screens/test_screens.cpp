@@ -1418,11 +1418,12 @@ void test_new_message_in_quiet_hours_doesnt_brighten_the_screen() {
 
 namespace {
 
-// Circles centred on (x, kPhotoY), bigger than `radius` and warm (gold): the glow.
+// Circles centred on (x, kPhotoY), bigger than `radius` and lighter than the
+// background: the glow.
 size_t glowRings(const Box& box, int16_t x, int16_t radius) {
     size_t n = 0;
     for (const auto& c : box.hw.display.shownCircles) {
-        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.r > c.colour.b + 20) ++n;
+        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.r > 60 && c.colour.g > 60) ++n;
     }
     return n;
 }
