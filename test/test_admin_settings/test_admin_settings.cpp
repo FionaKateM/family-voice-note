@@ -317,7 +317,17 @@ void test_direct_commands_change_settings() {
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "from 10 to 100"));
     TEST_ASSERT_EQUAL(40, storage->settings.voiceVolume());
 
+    say(kAdmin, "/volume 75");  // steps of 10, to match the bars on the box
+    TEST_ASSERT_EQUAL_STRING("Voice volume is now 80%. It goes in steps of 10.", lastReply(kAdmin).c_str());
+    TEST_ASSERT_EQUAL(80, storage->settings.voiceVolume());
+    say(kAdmin, "/volume 101");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "from 10 to 100"));
+    TEST_ASSERT_EQUAL(80, storage->settings.voiceVolume());
+
+    say(kAdmin, "/alertvolume 35");
+    TEST_ASSERT_EQUAL_STRING("Alert volume is now 35%.", lastReply(kAdmin).c_str());
     say(kAdmin, "/alertvolume 0%");
+    TEST_ASSERT_EQUAL_STRING("Alert volume is now 0%, so there are no chimes.", lastReply(kAdmin).c_str());
     TEST_ASSERT_EQUAL(0, storage->settings.alertVolume());
     say(kAdmin, "/alertvolume loud");
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "from 0 to 100"));

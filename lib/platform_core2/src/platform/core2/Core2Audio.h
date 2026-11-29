@@ -13,6 +13,12 @@
 // The speaker and mic share the same connection (I2S) on the Core2, so only
 // one can be on at a time. Recording turns the speaker off, and stopping turns
 // it back on.
+//
+// Volume and levelling (ticket 2.6): the speaker's main volume is the hearing
+// safety cap (app/audio/Volume.h), set every time the speaker starts. Voice
+// notes are levelled as they're decoded, and recordings as they're encoded
+// (app/audio/Leveller.h). The voice volume is applied when a voice note
+// starts, so a change is heard from the next one, never part way through.
 
 #include <atomic>
 #include <cstddef>
@@ -38,6 +44,12 @@ public:
     void beep(uint16_t hz, uint32_t ms) override;
     void playSound(Sound sound, uint8_t volumePercent) override;
 
+    // The loud test sound for measuring the hearing safety cap
+    // (app/audio/TestSound.h): about 10 seconds, on the voice channel, through
+    // levelling, at 100% voice volume whatever the setting. The next voice
+    // note goes back to the voice volume.
+    bool playTestSound();
+
     bool startRecording(const std::string& path) override;
     uint32_t stopRecording() override;
     bool isRecording() const override { return recording_.load(); }
@@ -46,7 +58,9 @@ public:
     // For the hardware check and /status: what the last play or recording took.
     struct Stats {
         uint32_t decodeMsPerSecond = 0;  // processor time per second of sound
+        uint32_t levelMsPerSecond = 0;   // of that, levelling (playing)
         uint32_t encodeMsPerSecond = 0;
+        uint32_t recordLevelMsPerSecond = 0;  // levelling the mic
         uint32_t underruns = 0;          // times the speaker ran dry while playing
         uint32_t droppedChunks = 0;      // recording chunks lost (too slow)
         size_t freeInternal = 0;         // free internal memory, bytes
@@ -60,12 +74,14 @@ public:
     void runRecording();
 
 private:
-    enum class Format { Opus, Mp3 };
+    enum class Format { Opus, Mp3, TestSound };
+    bool startPlaybackTask(Format format, uint8_t channelPercent);
+    void startSpeaker();
     void waitForTask();
     void setError(const std::string& error);
 
     Logger& log_;
-    uint8_t volume_ = 70;
+    std::atomic<uint8_t> volume_{70};
 
     // Alert sounds, made at start-up, in PSRAM. Indexed by Sound.
     static constexpr size_t kAlertSoundCount = 2;

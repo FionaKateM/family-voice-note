@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "app/audio/Volume.h"
 #include "hal/SettingsStore.h"
 
 namespace fvb {
@@ -22,8 +23,8 @@ struct WifiNetwork {
 // and return false, so the bot can tell the admin rather than store rubbish.
 class DeviceSettings {
 public:
-    static constexpr uint8_t kDefaultVoiceVolume = 70;
-    static constexpr uint8_t kDefaultAlertVolume = 50;
+    static constexpr uint8_t kDefaultVoiceVolume = volume::kDefaultVoice;
+    static constexpr uint8_t kDefaultAlertVolume = volume::kDefaultAlert;
     static constexpr uint16_t kDefaultQuietStart = 19 * 60;  // minutes after midnight
     static constexpr uint16_t kDefaultQuietEnd = 7 * 60;
     static constexpr uint32_t kDefaultMaxRecordingSeconds = 360;
@@ -52,9 +53,13 @@ public:
     uint16_t quietEnd() const;
     bool setQuietHours(uint16_t startMinutes, uint16_t endMinutes);
 
-    uint8_t voiceVolume() const;  // 0 to 100
+    // Voice volume, 10 to 100 in steps of 10 (see app/audio/Volume.h). The
+    // setter refuses anything under 10 or over 100, and rounds to a step (75
+    // is saved as 80). Whatever is stored, the getter gives a valid volume.
+    uint8_t voiceVolume() const;
     bool setVoiceVolume(uint8_t percent);
-    uint8_t alertVolume() const;  // 0 to 100
+    // Alert volume, 0 to 100. 0 means no chime.
+    uint8_t alertVolume() const;
     bool setAlertVolume(uint8_t percent);
 
     uint32_t maxRecordingSeconds() const;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 
+#include "app/audio/Volume.h"
 #include "app/screens/ScreenLayout.h"
 #include "app/storage/Paths.h"
 #include "app/time/TimeChecks.h"
@@ -348,14 +349,9 @@ void Screens::handleVolume(const InputEvent& event) {
 // One step quieter (-1) or louder (1), saved straight away, with a beep at the
 // new volume so the child hears the difference.
 void Screens::changeVolume(int step) {
-    const int now = storage_.settings.voiceVolume();
-    // Round to the nearest step first, in case an admin set something like 75.
-    const int rounded = (now + kVolumeStep / 2) / kVolumeStep * kVolumeStep;
-    int next = rounded + step * kVolumeStep;
-    if (next < kMinVolume) next = kMinVolume;
-    if (next > 100) next = 100;
-    storage_.settings.setVoiceVolume(static_cast<uint8_t>(next));
-    hw_.audio.setVolume(static_cast<uint8_t>(next));
+    const uint8_t next = volume::stepVoice(storage_.settings.voiceVolume(), step);
+    storage_.settings.setVoiceVolume(next);
+    hw_.audio.setVolume(next);  // nothing is playing on this screen; heard from the beep
     hw_.audio.beep(880, 120);
     dirty_ = true;
 }

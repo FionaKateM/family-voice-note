@@ -25,17 +25,26 @@
 // After each, the serial port shows how hard the processor worked and how much
 // memory was free.
 //
+// The loud test sound (ticket 2.6), for measuring the hearing safety cap: type
+// loud into pio device monitor and press Enter. It plays about 10 seconds of
+// steady hiss at 100% voice volume, through the voice channel and levelling,
+// exactly as the loudest voice note would. Type stop to end it early. The cap
+// is kHearingSafetyCapDb in lib/app/src/app/audio/Volume.h.
+//
 // Everything shown is also written to the USB serial port (pio device monitor).
 // Nothing secret is shown or logged: no token, no Wi-Fi password, no IDs.
 
 #include <M5Unified.h>
 
+#include <cctype>
 #include <ctime>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "app/Version.h"
+#include "app/audio/TestSound.h"
+#include "app/audio/Volume.h"
 #include "app/storage/Paths.h"
 #include "app/storage/Storage.h"
 #include "app/storage/TextRecord.h"
@@ -173,6 +182,35 @@ std::string trimmed(const std::string& text) {
     return text.substr(start, end - start + 1);
 }
 
+std::string lowered(std::string text) {
+    for (char& c : text) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+// Typed commands: "loud" plays the test sound, "stop" ends it. Returns true if
+// the line was one.
+bool runCommand(const std::string& line) {
+    const std::string command = lowered(line);
+    if (command == "loud") {
+        if (audio.isRecording()) {
+            logger.info("Stop recording first (left button), then type loud again.");
+            return true;
+        }
+        if (audio.playTestSound()) {
+            showRow(Sound, "TEST SOUND " + std::to_string(fvb::audio::kTestSoundSeconds) + "s", kWaiting);
+            logger.info("Measure now, 0.5 m from the speaker. Target: no more than 80 to 85 dBA.");
+        } else {
+            showRow(Sound, "can't play (serial)", kBad);
+        }
+        return true;
+    }
+    if (command == "stop") {
+        audio.stopPlayback();
+        return true;
+    }
+    return false;
+}
+
 void joinWifi();
 void waitForClock();
 void checkTelegram();
@@ -216,6 +254,7 @@ void pollPastedSetup() {
             if (pastedLines > 0) finishPaste();
             continue;
         }
+        if (pastedLines == 0 && runCommand(line)) continue;
         pastedText += line + "\n";
         ++pastedLines;
         if (line[0] == '#') continue;
@@ -224,6 +263,22 @@ void pollPastedSetup() {
                                                 : "Got " + line.substr(0, equals));
     }
     if (pastedLines == 0 && pasteLine.empty() && millis() - lastPasteHelpMs >= kPasteHelpEveryMs) printPasteHelp();
+}
+
+// Once set up, the serial port only takes commands (see runCommand).
+std::string commandLine;
+
+void pollCommands() {
+    while (Serial.available() > 0) {
+        const char c = static_cast<char>(Serial.read());
+        if (c != '\n' && c != '\r') {
+            if (commandLine.size() < kMaxPasteLine) commandLine += c;
+            continue;
+        }
+        const std::string line = trimmed(commandLine);
+        commandLine.clear();
+        if (!line.empty() && !runCommand(line)) logger.info("Type loud and press Enter to play the test sound.");
+    }
 }
 
 void joinWifi() {
@@ -335,10 +390,12 @@ void logSoundStats(const char* what) {
     const fvb::Core2Audio::Stats st = audio.stats();
     std::string line = std::string(what) + ": ";
     if (std::string(what) == "Playing") {
-        line += "decoding took " + std::to_string(st.decodeMsPerSecond) + " ms per second of sound, speaker ran dry " +
-                std::to_string(st.underruns) + " times";
+        line += "decoding and levelling took " + std::to_string(st.decodeMsPerSecond) +
+                " ms per second of sound (levelling " + std::to_string(st.levelMsPerSecond) +
+                " ms), speaker ran dry " + std::to_string(st.underruns) + " times";
     } else {
-        line += "encoding took " + std::to_string(st.encodeMsPerSecond) + " ms per second of sound";
+        line += "encoding took " + std::to_string(st.encodeMsPerSecond) + " ms per second of sound (levelling " +
+                std::to_string(st.recordLevelMsPerSecond) + " ms)";
     }
     line += ". Free memory: " + kb(st.freeInternal) + " internal, " + kb(st.freePsram) + " PSRAM";
     logger.info(line);
@@ -472,10 +529,12 @@ void setup() {
     showRow(Sound, "L rec  M play  R note", kGrey);
     logger.info("Sound: left button records (press again to stop and send it to you), middle plays it back,");
     logger.info("right plays the newest voice note sent to the bot.");
+    logger.info("To measure the hearing safety cap, type loud and press Enter (stop ends it early).");
 }
 
 void loop() {
     if (waitingForPaste) pollPastedSetup();
+    else pollCommands();
     input.update();
     fvb::InputEvent event;
     while (input.pollEvent(event)) {
