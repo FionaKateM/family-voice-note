@@ -10,7 +10,7 @@ Local time is worked out by the box's own code, not the C library. The C library
 
 ## Timezones and daylight saving
 
-Each timezone has a rule like `GMT0BST,M3.5.0/1,M10.5.0`, which says: GMT normally, BST (one hour ahead) from 01:00 on the last Sunday in March to 02:00 on the last Sunday in October. `PosixTimeZone` reads these rules and works out the offset at any moment. The tests check every rule in the table against the laptop's C library, every 3 hours for four years and at every clock change.
+Each timezone has a rule like `GMT0BST,M3.5.0/1,M10.5.0`, which says: GMT normally, BST (one hour ahead) from 01:00 on the last Sunday in March to 02:00 on the last Sunday in October. `PosixTimeZone` reads these rules and works out the offset at any moment. The tests check every rule in the table against the laptop's C library, every 3 hours for four years and at every clock change. The Mac's C library can't read a negative change time (Greenland changes at `-1`, 23:00 the day before), so on a Mac that zone is checked against the Mac's own zone file instead. If the Mac's tzdata is older than the table's, it's skipped there with a note; GitHub Actions, on Linux, checks every rule directly.
 
 The table of countries, cities and rules is `TimeZoneData.cpp`. It's made by a script from the IANA time zone database, the same one phones and computers use:
 

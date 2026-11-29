@@ -130,6 +130,10 @@ void test_rules_with_unusual_change_times() {
     const PosixTimeZone nuuk = rule("<-02>2<-01>,M3.5.0/-1,M10.5.0/0");
     TEST_ASSERT_EQUAL(-2 * 3600, nuuk.utcOffsetAt(at(2026, 3, 29, 0, 59)));
     TEST_ASSERT_EQUAL(-1 * 3600, nuuk.utcOffsetAt(at(2026, 3, 29, 1, 0)));
+    // And back at 00:00 local on the last Sunday in October: 01:00 UTC, the
+    // same moment as Europe.
+    TEST_ASSERT_EQUAL(-1 * 3600, nuuk.utcOffsetAt(at(2026, 10, 25, 0, 59)));
+    TEST_ASSERT_EQUAL(-2 * 3600, nuuk.utcOffsetAt(at(2026, 10, 25, 1, 0)));
     // Israel style: change at 26:00 on a Thursday, which is 02:00 on the Friday.
     const PosixTimeZone israel = rule("IST-2IDT,M3.4.4/26,M10.5.0");
     TEST_ASSERT_EQUAL(2 * 3600, israel.utcOffsetAt(at(2026, 3, 26, 23, 59)));
@@ -155,6 +159,124 @@ void test_bad_rules_are_refused() {
 // Every rule in the built-in table is compared with the laptop's C library, which
 // reads the same POSIX strings, every 3 hours for 4 years and either side of
 // every change.
+//
+// Some C libraries can't read every rule. The Mac's can't read a negative
+// change time, such as Greenland's "M3.5.0/-1" (23:00 the day before), so it
+// quietly uses UTC instead. That's the C library, not our table: tzdata itself
+// uses that rule, and glibc on Linux (GitHub Actions) reads it. When that
+// happens the zone is checked against the computer's own zone file instead:
+//   - same rule as our table: our answers must match the zone file's.
+//   - a different rule, and this computer's tzdata is the same release as our
+//     table or newer: our table is wrong or out of date. That fails.
+//   - a different rule, and this computer's tzdata is older than our table (or
+//     its release can't be found): it can't be checked here, so it's skipped
+//     with a note. GitHub Actions still checks it.
+// A C library that reads the rule and gets a different answer from ours is
+// always a failure.
+
+namespace {
+
+// The C library's answer for `t` with TZ set to `tz`. `understood` is false if
+// it fell back to UTC because it couldn't read `tz`.
+int32_t cOffset(int64_t t, bool& understood, const char* rule) {
+    const time_t tt = static_cast<time_t>(t);
+    struct tm theirs;
+    localtime_r(&tt, &theirs);
+    understood = !(theirs.tm_zone != nullptr && std::strcmp(theirs.tm_zone, "UTC") == 0 &&
+                   std::strstr(rule, "UTC") == nullptr);
+    return static_cast<int32_t>(theirs.tm_gmtoff);
+}
+
+struct Comparison {
+    bool understood = true;  // false: the C library couldn't read the rule
+    bool same = true;
+    int64_t at = 0;
+    int32_t ours = 0;
+    int32_t theirs = 0;
+};
+
+// Compares `ours` with the C library given TZ=`tz`, from `from` to `to`.
+Comparison compareWithCLibrary(const PosixTimeZone& ours, const char* tz, const char* rule, int64_t from,
+                               int64_t to) {
+    setenv("TZ", tz, 1);
+    tzset();
+    Comparison c;
+    auto check = [&](int64_t t) {
+        bool understood = true;
+        const int32_t theirs = cOffset(t, understood, rule);
+        if (!understood) c.understood = false;
+        if (c.same && ours.utcOffsetAt(t) != theirs) {
+            c.same = false;
+            c.at = t;
+            c.ours = ours.utcOffsetAt(t);
+            c.theirs = theirs;
+        }
+    };
+    int32_t previous = ours.utcOffsetAt(from);
+    for (int64_t t = from; t < to; t += 3 * 3600) {
+        check(t);
+        const int32_t now = ours.utcOffsetAt(t);
+        if (now != previous) {
+            // Find the exact second of the change and check both sides of it.
+            int64_t lo = t - 3 * 3600, hi = t;
+            while (hi - lo > 1) {
+                const int64_t mid = (lo + hi) / 2;
+                (ours.utcOffsetAt(mid) == previous ? lo : hi) = mid;
+            }
+            check(lo);
+            check(hi);
+            previous = now;
+        }
+    }
+    return c;
+}
+
+// The rule at the end of this computer's zone file for `name`, or "" if
+// there isn't one.
+std::string zoneFileRule(const char* name) {
+    const char* dir = std::getenv("TZDIR");
+    const std::string path = std::string(dir ? dir : "/usr/share/zoneinfo") + "/" + name;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (f == nullptr) return "";
+    std::string data;
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) data.append(buf, n);
+    std::fclose(f);
+    if (data.compare(0, 4, "TZif") != 0) return "";
+    while (!data.empty() && data.back() == '\n') data.pop_back();
+    const size_t line = data.rfind('\n');
+    return line == std::string::npos ? "" : data.substr(line + 1);
+}
+
+// The tzdata release on this computer, such as "2026f", or "" if it can't be
+// found. The Mac keeps it in +VERSION; Linux in the first line of tzdata.zi.
+std::string computerTzdataVersion() {
+    const char* dir = std::getenv("TZDIR");
+    const std::string base = dir ? dir : "/usr/share/zoneinfo";
+    char line[64] = {};
+    if (FILE* f = std::fopen((base + "/+VERSION").c_str(), "r")) {
+        const bool got = std::fgets(line, sizeof(line), f) != nullptr;
+        std::fclose(f);
+        if (got) return std::string(line, std::strcspn(line, " \r\n"));
+    }
+    if (FILE* f = std::fopen((base + "/tzdata.zi").c_str(), "r")) {
+        const bool got = std::fgets(line, sizeof(line), f) != nullptr;
+        std::fclose(f);
+        if (got && std::strncmp(line, "# version ", 10) == 0) return std::string(line + 10, std::strcspn(line + 10, " \r\n"));
+    }
+    return "";
+}
+
+void failWith(const char* zone, const char* against, const Comparison& c) {
+    char msg[200];
+    std::snprintf(msg, sizeof(msg), "%s at %lld: ours %d, C library (%s) %d", zone, static_cast<long long>(c.at),
+                  c.ours, against, c.theirs);
+    TEST_FAIL_MESSAGE(msg);
+}
+
+}  // namespace
+
 void test_every_built_in_rule_matches_the_c_library() {
     const char* savedTz = std::getenv("TZ");
     const std::string saved = savedTz ? savedTz : "";
@@ -164,37 +286,39 @@ void test_every_built_in_rule_matches_the_c_library() {
         const TimeZoneInfo& zone = tzdata::kZones[i];
         PosixTimeZone ours;
         TEST_ASSERT_TRUE_MESSAGE(PosixTimeZone::parse(zone.rule, ours), zone.name);
-        // A leading ':' would mean a file name; without one glibc reads the rule itself.
-        setenv("TZ", zone.rule, 1);
-        tzset();
-        int32_t previous = ours.utcOffsetAt(from);
-        for (int64_t t = from; t < to; t += 3 * 3600) {
-            const time_t tt = static_cast<time_t>(t);
-            struct tm theirs;
-            localtime_r(&tt, &theirs);
-            if (ours.utcOffsetAt(t) != theirs.tm_gmtoff) {
-                char msg[160];
-                std::snprintf(msg, sizeof(msg), "%s at %lld: ours %d, C library %ld", zone.name,
-                              static_cast<long long>(t), ours.utcOffsetAt(t), static_cast<long>(theirs.tm_gmtoff));
-                TEST_FAIL_MESSAGE(msg);
-            }
-            const int32_t now = ours.utcOffsetAt(t);
-            if (now != previous) {
-                // Find the exact second of the change and check both sides of it.
-                int64_t lo = t - 3 * 3600, hi = t;
-                while (hi - lo > 1) {
-                    const int64_t mid = (lo + hi) / 2;
-                    (ours.utcOffsetAt(mid) == previous ? lo : hi) = mid;
-                }
-                for (int64_t probe : {lo, hi}) {
-                    const time_t tt = static_cast<time_t>(probe);
-                    struct tm theirs;
-                    localtime_r(&tt, &theirs);
-                    TEST_ASSERT_EQUAL_MESSAGE(theirs.tm_gmtoff, ours.utcOffsetAt(probe), zone.name);
-                }
-                previous = now;
-            }
+
+        // A leading ':' would mean a file name; without one the C library reads the rule itself.
+        const Comparison byRule = compareWithCLibrary(ours, zone.rule, zone.rule, from, to);
+        if (byRule.understood) {
+            if (!byRule.same) failWith(zone.name, "rule", byRule);
+            continue;
         }
+
+        // This C library can't read the rule. Use the zone file, if it has the same rule.
+        const std::string fileRule = zoneFileRule(zone.name);
+        char note[240];
+        if (fileRule != zone.rule) {
+            // Releases are named year then letter (2026e, 2026f), so they sort as text.
+            const std::string version = computerTzdataVersion();
+            if (!version.empty() && version >= tzdata::kVersion) {
+                std::snprintf(note, sizeof(note), "%s: our table (tzdata %s) has \"%s\", but tzdata %s has \"%s\"",
+                              zone.name, tzdata::kVersion, zone.rule, version.c_str(), fileRule.c_str());
+                TEST_FAIL_MESSAGE(note);
+            }
+            std::snprintf(note, sizeof(note),
+                          "%s not checked on this computer: its C library can't read the rule, and its tzdata (%s) "
+                          "is older than our table's (%s). GitHub Actions checks it.",
+                          zone.name, version.empty() ? "release unknown" : version.c_str(), tzdata::kVersion);
+            TEST_MESSAGE(note);
+            continue;
+        }
+        const std::string file = std::string(":") + zone.name;
+        const Comparison byFile = compareWithCLibrary(ours, file.c_str(), zone.rule, from, to);
+        if (!byFile.understood || !byFile.same) failWith(zone.name, "zone file", byFile);
+        std::snprintf(note, sizeof(note),
+                      "%s checked against this computer's zone file: its C library can't read the rule as text.",
+                      zone.name);
+        TEST_MESSAGE(note);
     }
     if (savedTz) {
         setenv("TZ", saved.c_str(), 1);
