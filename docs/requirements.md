@@ -60,7 +60,7 @@
   - Each level alerts once. It can alert again once the battery has gone 5% above it, normally by being charged, so a wobbly reading doesn't repeat it. A restart doesn't repeat it either.
   - Nothing is sent while the box is plugged in. A box switched on at 8% gets one alert (for 10%), not two.
   - During quiet hours admins are still told straight away, but the sound and lights wait until quiet hours end.
-- **Unplugged:** if the box has been running on battery for 30 minutes, admins get a Telegram message: "[Child]'s box isn't plugged in. It has [n]% battery left." This is so a parent notices before it runs flat, because once it's off it can't tell anyone.
+- **Unplugged:** if the box has been running on battery for 30 minutes (one named value in the code, so it can become an admin setting later), admins get a Telegram message: "[Child]'s box isn't plugged in. It has [n]% battery left." This is so a parent notices before it runs flat, because once it's off it can't tell anyone.
   - Once each time it's unplugged. It can come again only after the box has been plugged back in for at least 5 minutes, so a loose cable doesn't repeat it.
   - Sent at any time of day, including quiet hours (admins only; nothing shows on the box).
 - **Switching off:** when the battery reaches 3%, admins get "[Child]'s box is switching off now because its battery is empty. Plug it in and it will pick up messages sent in the last 24 hours." The box then saves what it's doing and switches itself off cleanly.
