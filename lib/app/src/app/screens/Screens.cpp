@@ -348,7 +348,7 @@ void Screens::handleReview(const InputEvent& event) {
         if (event.button == Button::Middle) action = Action::Send;
         if (event.button == Button::Right) action = Action::Delete;
     } else if (event.type == InputEvent::Type::Tap) {
-        if (event.x >= kRerecordLeft && event.y < kRerecordBottom) {
+        if (event.x < kRerecordRight && event.y < kRerecordBottom) {
             action = Action::Rerecord;
         } else if (event.y >= kReviewActionsTop) {
             const Action byThird[3] = {Action::Listen, Action::Send, Action::Delete};

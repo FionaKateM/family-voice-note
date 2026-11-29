@@ -25,6 +25,10 @@ const Colour kPanel{48, 58, 92};
 const Colour kWhite{255, 255, 255};
 const Colour kGrey{140, 146, 165};
 const Colour kDimGrey{60, 66, 88};
+const Colour kControl{62, 74, 112};       // the round buttons for scrolling and listening
+const Colour kControlOff{32, 38, 58};     // the same, when there's nothing to do
+const Colour kNoButton{96, 104, 130};     // "no" on the confirm screen: grey, not red
+const Colour kRecordingBand{48, 4, 8};    // the bar along the top while recording
 const Colour kRed{225, 50, 50};
 const Colour kDarkRed{70, 8, 12};
 const Colour kGreen{40, 175, 80};
@@ -102,11 +106,6 @@ void tickMark(Display& d, int16_t cx, int16_t cy, int16_t half, Colour colour) {
     thickLine(d, cx - half / 3, cy + half * 2 / 3, cx + half, cy - half * 2 / 3, half / 2.5f, colour);
 }
 
-void recordIcon(Display& d, int16_t cx, int16_t cy, int16_t radius) {
-    d.fillCircle(cx, cy, radius, kWhite);
-    d.fillCircle(cx, cy, radius - 4, kRed);
-}
-
 // Re-record: an orange ring round a record dot.
 void rerecordIcon(Display& d, int16_t cx, int16_t cy, int16_t radius, Colour background) {
     d.fillCircle(cx, cy, radius, kOrange);
@@ -117,10 +116,28 @@ void rerecordIcon(Display& d, int16_t cx, int16_t cy, int16_t radius, Colour bac
 }
 
 void binIcon(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+    // A bin, white on red: a lid with a handle, and a body that narrows at the bottom.
     d.fillCircle(cx, cy, radius, kRed);
-    cross(d, cx, cy, radius / 2, kWhite);
+    const float u = radius / 26.0f;  // drawn at 26 and scaled
+    auto px = [&](float v) { return static_cast<int16_t>(std::lround(v * u)); };
+    d.fillRect(cx - px(4), cy - px(14), px(8), px(3), kWhite);    // handle
+    d.fillRect(cx - px(12), cy - px(11), px(24), px(4), kWhite);  // lid
+    d.fillTriangle(cx - px(10), cy - px(5), cx + px(10), cy - px(5), cx + px(8), cy + px(13), kWhite);
+    d.fillTriangle(cx - px(10), cy - px(5), cx + px(8), cy + px(13), cx - px(8), cy + px(13), kWhite);
 }
 
+// A round button above one of the three buttons under the screen.
+void control(Display& d, int index, int16_t radius, Colour fill) {
+    d.fillCircle(kButtonX[index], kButtonHintY, radius, fill);
+}
+
+// The record button, and the stop button in the same place while recording:
+// a white ring round red.
+void recordControl(Display& d, bool stop) {
+    d.fillCircle(kButtonX[1], kButtonHintY, kMainControlRadius, kWhite);
+    d.fillCircle(kButtonX[1], kButtonHintY, kMainControlRadius - 5, kRed);
+    if (stop) stopSquare(d, kButtonX[1], kButtonHintY, 9, kWhite);
+}
 std::string minutesSeconds(uint32_t ms) {
     const uint32_t seconds = (ms + 500) / 1000;
     char text[16];
@@ -266,8 +283,26 @@ void Screens::drawHome() {
     d.fillCircle(kButtonX[1], kButtonHintY, 5, kWhite);
 }
 
-// One contact's own screen, laid out like a chat: a bar along the top, then
-// their last few voice notes as bubbles.
+// The bar along the top of a contact's screens: their name and small photo on
+// the right, so it's always clear who this is with. The back arrow only on
+// their own screen.
+void Screens::drawHeader(const ContactView& view, Colour band, bool backArrow) {
+    Display& d = hw_.display;
+    d.fillRect(0, 0, kWidth, kTopIconsBottom, band);
+    if (backArrow) chevron(d, 20, kBarPhotoY, 10, false, kWhite);
+    drawPhoto(view.contact, kBarPhotoX, kBarPhotoY, kBarPhotoRadius, view.asleep);
+    const int16_t nameX = static_cast<int16_t>(kBarPhotoX - kBarPhotoRadius - 10 - d.textWidth(view.contact.name, 2));
+    d.drawText(nameX, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), view.contact.name, kWhite, 2);
+    if (view.asleep) {  // zzZ just before the name
+        const int16_t zx = static_cast<int16_t>(nameX - 44);
+        d.drawText(zx, static_cast<int16_t>(kBarPhotoY - 2), "z", kWhite, 1);
+        d.drawText(static_cast<int16_t>(zx + 7), static_cast<int16_t>(kBarPhotoY - 10), "z", kWhite, 2);
+        d.drawText(static_cast<int16_t>(zx + 19), static_cast<int16_t>(kBarPhotoY - 20), "Z", kWhite, 3);
+    }
+}
+
+// One contact's own screen, laid out like a chat: the bar along the top, their
+// voice notes as bubbles, and round buttons for older, record and newer.
 void Screens::drawContact() {
     Display& d = hw_.display;
     const ContactView* view = current();
@@ -275,20 +310,7 @@ void Screens::drawContact() {
 
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
-
-    // The bar: back on the left; name and small photo on the right.
-    d.fillRect(0, 0, kWidth, kTopIconsBottom, kPanel);
-    chevron(d, 20, kBarPhotoY, 10, false, kWhite);
-    drawPhoto(view->contact, kBarPhotoX, kBarPhotoY, kBarPhotoRadius, view->asleep);
-    const int16_t nameX =
-        static_cast<int16_t>(kBarPhotoX - kBarPhotoRadius - 10 - d.textWidth(view->contact.name, 2));
-    d.drawText(nameX, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), view->contact.name, kWhite, 2);
-    if (view->asleep) {  // zzZ just before the name
-        const int16_t zx = static_cast<int16_t>(nameX - 44);
-        d.drawText(zx, static_cast<int16_t>(kBarPhotoY - 2), "z", kWhite, 1);
-        d.drawText(static_cast<int16_t>(zx + 7), static_cast<int16_t>(kBarPhotoY - 10), "z", kWhite, 2);
-        d.drawText(static_cast<int16_t>(zx + 19), static_cast<int16_t>(kBarPhotoY - 20), "Z", kWhite, 3);
-    }
+    drawHeader(*view, kPanel, true);
 
     // A window of voice notes, oldest at the top, scrolled back scroll_ from the
     // newest. With fewer than fit, they sit at the bottom, by the record
@@ -304,20 +326,24 @@ void Screens::drawContact() {
         top = static_cast<int16_t>(top + kBubbleHeight + kBubbleGap);
     }
 
-    // What the buttons do: older (up), record, newer (down). An arrow is grey
-    // when there's nothing more that way.
+    // Older (up), record, newer (down). A round button is dark when there's
+    // nothing more that way.
     const bool canGoOlder = scroll_ < maxScroll();
     const bool canGoNewer = scroll_ > 0;
-    chevronUpDown(d, kButtonX[0], kButtonHintY, 12, true, canGoOlder ? kWhite : kDimGrey);
-    recordIcon(d, kButtonX[1], kButtonHintY, 16);
-    chevronUpDown(d, kButtonX[2], kButtonHintY, 12, false, canGoNewer ? kWhite : kDimGrey);
+    control(d, 0, kControlRadius, canGoOlder ? kControl : kControlOff);
+    chevronUpDown(d, kButtonX[0], static_cast<int16_t>(kButtonHintY - 2), 10, true, canGoOlder ? kWhite : kDimGrey);
+    recordControl(d, false);
+    control(d, 2, kControlRadius, canGoNewer ? kControl : kControlOff);
+    chevronUpDown(d, kButtonX[2], static_cast<int16_t>(kButtonHintY + 2), 10, false, canGoNewer ? kWhite : kDimGrey);
 
-    // Newer unheard messages below the window: a red dot on the down arrow.
+    // Newer unheard messages below the window: a red dot on the down button.
     bool unreadBelow = false;
     for (size_t i = first + shown; i < messages.size(); ++i) {
         unreadBelow = unreadBelow || messages[i].status == StoredMessage::Status::Unread;
     }
-    if (unreadBelow) d.fillCircle(static_cast<int16_t>(kButtonX[2] + 16), static_cast<int16_t>(kButtonHintY - 12), 6, kRed);
+    if (unreadBelow) {
+        d.fillCircle(static_cast<int16_t>(kButtonX[2] + 18), static_cast<int16_t>(kButtonHintY - 18), 7, kRed);
+    }
 }
 
 // One voice note as a bubble: received ones on the left in grey, the child's on
@@ -384,76 +410,74 @@ void Screens::drawRecording() {
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kDarkRed);
 
+    // The same bar as the contact's screen, in dark red, with the time so far
+    // on the left and the time left as a line along its bottom edge.
+    if (const ContactView* view = current()) drawHeader(*view, kRecordingBand, false);
+    d.drawText(14, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), minutesSeconds(static_cast<uint32_t>(elapsed)),
+               kWhite, 2);
+    const int16_t left = limit > elapsed ? static_cast<int16_t>(kWidth * (limit - elapsed) / limit) : 0;
+    d.fillRect(0, kTopIconsBottom - 4, left, 4, kWhite);
+
     // A circle that grows with the child's voice and gently breathes even when quiet.
     const float breathe = 4.0f * std::sin(static_cast<float>(elapsed) / 300.0f);
-    const int16_t radius = static_cast<int16_t>(40 + hw_.audio.inputLevel() * 0.25f + breathe);
-    d.fillCircle(kWidth / 2, 86, static_cast<int16_t>(radius + 8), kWhite);
-    d.fillCircle(kWidth / 2, 86, radius, kRed);
+    const int16_t radius = static_cast<int16_t>(36 + hw_.audio.inputLevel() * 0.2f + breathe);
+    d.fillCircle(kWidth / 2, 112, static_cast<int16_t>(radius + 8), kWhite);
+    d.fillCircle(kWidth / 2, 112, radius, kRed);
 
-    if (const ContactView* view = current()) drawPhoto(view->contact, 40, 40, 26, false);
-
-    centredText(d, kWidth / 2, 168, minutesSeconds(static_cast<uint32_t>(elapsed)), kWhite, 2);
-
-    // Time left, as a bar that empties.
-    const int16_t barWidth = 240;
-    const int16_t left = limit > elapsed ? static_cast<int16_t>(barWidth * (limit - elapsed) / limit) : 0;
-    d.fillRect(40, 198, barWidth, 6, dim(kWhite));
-    d.fillRect(40, 198, left, 6, kWhite);
-
-    stopSquare(d, kButtonX[1], kButtonHintY + 8, 10, kWhite);
+    // Stop, where record was.
+    recordControl(d, true);
 }
-
 void Screens::drawReview() {
     Display& d = hw_.display;
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
-    if (const ContactView* view = current()) drawPhoto(view->contact, 40, 40, 26, false);
-    centredText(d, kWidth / 2, 28, minutesSeconds(recordedMs_), kWhite, 2);
-    rerecordIcon(d, 280, 44, 24, kBackground);
+    if (const ContactView* view = current()) drawHeader(*view, kPanel, false);
+    rerecordIcon(d, 30, kBarPhotoY, 20, kPanel);  // top left, in the bar
 
-    // The recording, drawn as bars. Not a real waveform: just something to look at.
+    // The recording, drawn as bars with its length under them. Not a real
+    // waveform: just something to look at. They move while it plays back.
     const uint64_t now = hw_.clock.millisSinceBoot();
     for (int i = 0; i < 24; ++i) {
         int height = 10 + static_cast<int>((i * 37 + recordedMs_ / 97) % 40);
         if (playing_ == Playing::Recording) height = 10 + static_cast<int>((i * 37 + now / 80) % 40);
-        d.fillRect(static_cast<int16_t>(40 + i * 10), static_cast<int16_t>(118 - height / 2), 6,
+        d.fillRect(static_cast<int16_t>(40 + i * 10), static_cast<int16_t>(104 - height / 2), 6,
                    static_cast<int16_t>(height), kGrey);
     }
+    centredText(d, kWidth / 2, 140, minutesSeconds(recordedMs_), kWhite, 2);
 
     // Listen, send, delete: one above each button.
-    const int16_t y = 200;
-    d.fillCircle(kButtonX[0], y, 26, kBlue);
+    control(d, 0, kControlRadius, playing_ == Playing::Recording ? kBlue : kControl);
     if (playing_ == Playing::Recording) {
-        stopSquare(d, kButtonX[0], y, 9, kWhite);
+        stopSquare(d, kButtonX[0], kButtonHintY, 8, kWhite);
     } else {
-        playTriangle(d, static_cast<int16_t>(kButtonX[0] + 3), y, 12, true, kWhite);
+        playTriangle(d, static_cast<int16_t>(kButtonX[0] + 3), kButtonHintY, 11, true, kWhite);
     }
-    d.fillCircle(kButtonX[1], y, 30, kGreen);
-    thickLine(d, kButtonX[1] - 14, y, kButtonX[1] + 10, y, 7, kWhite);  // an arrow: send it off
-    d.fillTriangle(kButtonX[1] + 4, y - 13, kButtonX[1] + 4, y + 13, kButtonX[1] + 18, y, kWhite);
-    binIcon(d, kButtonX[2], y, 26);
+    const int16_t y = kButtonHintY;
+    control(d, 1, kMainControlRadius, kGreen);
+    thickLine(d, kButtonX[1] - 13, y, kButtonX[1] + 9, y, 7, kWhite);  // an arrow: send it off
+    d.fillTriangle(kButtonX[1] + 3, y - 12, kButtonX[1] + 3, y + 12, kButtonX[1] + 16, y, kWhite);
+    binIcon(d, kButtonX[2], kButtonHintY, kControlRadius);
 }
-
 void Screens::drawConfirm() {
     Display& d = hw_.display;
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
+    if (const ContactView* view = current()) drawHeader(*view, kPanel, false);
 
     // What's being asked about, with a question mark.
     if (screen_ == Screen::ConfirmDelete) {
-        binIcon(d, kWidth / 2 - 30, 70, 40);
+        binIcon(d, kWidth / 2 - 24, 112, 40);
     } else {
-        rerecordIcon(d, kWidth / 2 - 30, 70, 40, kBackground);
+        rerecordIcon(d, kWidth / 2 - 24, 112, 40, kBackground);
     }
-    d.drawText(kWidth / 2 + 30, 46, "?", kWhite, 4);
+    d.drawText(kWidth / 2 + 32, 90, "?", kWhite, 4);
 
-    // No on the left, yes on the right.
-    d.fillCircle(kButtonX[0], 190, 32, kRed);
-    cross(d, kButtonX[0], 190, 14, kWhite);
-    d.fillCircle(kButtonX[2], 190, 32, kGreen);
-    tickMark(d, kButtonX[2], 190, 16, kWhite);
+    // No on the left (grey, so it doesn't look like delete), yes on the right.
+    control(d, 0, kMainControlRadius, kNoButton);
+    cross(d, kButtonX[0], kButtonHintY, 12, kWhite);
+    control(d, 2, kMainControlRadius, kGreen);
+    tickMark(d, kButtonX[2], kButtonHintY, 14, kWhite);
 }
-
 
 }  // namespace fvb

@@ -38,7 +38,7 @@ namespace fvb {
 //              Left alone for 2 minutes with nothing playing: back to the list.
 //   Recording  Any button or tap: stop.
 //   Review     Left: listen. Middle: send. Right: delete. Tap the icon at the
-//              top right: re-record.
+//              top left: re-record.
 //   Confirm    Right (tick): yes. Left or Middle (cross): no.
 //              Review and confirm left alone for 2 minutes: binned, back to
 //              the contact's screen. Send and delete also go back there.
@@ -153,6 +153,7 @@ private:
     void drawSideContact(int step, int16_t x);
     void drawContact();
     void drawContactPhoto(const ContactView& view);
+    void drawHeader(const ContactView& view, Colour band, bool backArrow);
     void drawBubble(const StoredMessage& message, int16_t top);
     void drawRecording();
     void drawReview();

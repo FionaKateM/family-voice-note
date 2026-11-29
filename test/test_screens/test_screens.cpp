@@ -535,7 +535,7 @@ void test_rerecord_asks_first_then_bins_and_records_again() {
     box.start();
     box.open();
     box.record(4000);
-    box.tap(280, 40);  // re-record icon
+    box.tap(30, 24);  // re-record icon, top left
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::ConfirmRerecord);
     TEST_ASSERT_TRUE(box.hw.audio.recording.empty());
 

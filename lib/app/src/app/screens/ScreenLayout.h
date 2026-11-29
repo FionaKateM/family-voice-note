@@ -12,9 +12,12 @@ constexpr int16_t kWidth = 320;
 constexpr int16_t kHeight = 240;
 
 // The three buttons sit under the screen. Icons showing what each one does are
-// drawn just above it, centred on these.
+// drawn just above it, centred on these. On the contact, recording, review and
+// confirm screens they're big filled circles, the same size and place on each.
 constexpr int16_t kButtonX[3] = {53, 160, 267};
-constexpr int16_t kButtonHintY = 212;
+constexpr int16_t kButtonHintY = 206;
+constexpr int16_t kControlRadius = 24;      // the left and right ones
+constexpr int16_t kMainControlRadius = 28;  // the middle one: record, stop, send
 // On the contacts list the arrows and the open ring can be tapped too, as well
 // as pressing the button under them.
 constexpr int16_t kHintTapRadius = 26;
@@ -38,18 +41,19 @@ constexpr int16_t kBackIconRight = 44;
 constexpr int16_t kBarPhotoX = 292;
 constexpr int16_t kBarPhotoY = 24;
 constexpr int16_t kBarPhotoRadius = 18;
-constexpr int16_t kBubblesTop = 56;
-constexpr int16_t kBubbleHeight = 38;
-constexpr int16_t kBubbleGap = 8;
+constexpr int16_t kBubblesTop = 54;
+constexpr int16_t kBubbleHeight = 36;
+constexpr int16_t kBubbleGap = 6;
 constexpr int16_t kBubbleMargin = 8;
 constexpr int16_t kBubbleMinWidth = 120;
 constexpr int16_t kBubbleMaxWidth = 230;
 constexpr uint32_t kBubbleFullWidthMs = 60000;  // a minute or longer gets the widest bubble
 
-// Review: the bottom strip is split into three, one per button.
+// Review: the bottom strip is split into three, one per button. Re-record is
+// at the top left, in the bar (the name and photo are on the right).
 constexpr int16_t kReviewActionsTop = 170;
-constexpr int16_t kRerecordLeft = 230;  // tap area: top right corner
-constexpr int16_t kRerecordBottom = 90;
+constexpr int16_t kRerecordRight = 90;  // tap area: top left corner
+constexpr int16_t kRerecordBottom = 70;
 
 // Confirm: bottom half, left is no, right is yes.
 constexpr int16_t kConfirmAnswersTop = 140;
