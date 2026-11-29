@@ -63,6 +63,28 @@ bool Core2Power::isPluggedIn() const { return M5.Power.getVBUSVoltage() > 4000; 
 
 // ---- Display ----
 
+namespace {
+// Where drawing goes: the picture in memory if there is one, otherwise the screen.
+lgfx::LovyanGFX& target(void* canvas) {
+    if (canvas != nullptr) return *static_cast<M5Canvas*>(canvas);
+    return M5.Display;
+}
+}  // namespace
+
+bool Core2Display::begin(bool buffered) {
+    if (!buffered) return true;
+    BusLock lock;
+    auto* canvas = new M5Canvas(&M5.Display);
+    canvas->setPsram(true);
+    canvas->setColorDepth(16);
+    if (canvas->createSprite(M5.Display.width(), M5.Display.height()) == nullptr) {
+        delete canvas;
+        return false;
+    }
+    canvas_ = canvas;
+    return true;
+}
+
 uint16_t Core2Display::width() const {
     BusLock lock;
     return M5.Display.width();
@@ -85,49 +107,53 @@ void Core2Display::setBrightness(uint8_t percent) {
 
 void Core2Display::clear() {
     BusLock lock;
-    M5.Display.fillScreen(TFT_BLACK);
+    target(canvas_).fillScreen(TFT_BLACK);
 }
 
 static uint16_t toColour565(Colour c) { return M5.Display.color565(c.r, c.g, c.b); }
 
 void Core2Display::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, Colour colour) {
     BusLock lock;
-    M5.Display.fillRect(x, y, w, h, toColour565(colour));
+    target(canvas_).fillRect(x, y, w, h, toColour565(colour));
 }
 
 void Core2Display::fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) {
     BusLock lock;
-    M5.Display.fillCircle(centreX, centreY, radius, toColour565(colour));
+    target(canvas_).fillCircle(centreX, centreY, radius, toColour565(colour));
 }
 
 void Core2Display::fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                                 Colour colour) {
     BusLock lock;
-    M5.Display.fillTriangle(x0, y0, x1, y1, x2, y2, toColour565(colour));
+    target(canvas_).fillTriangle(x0, y0, x1, y1, x2, y2, toColour565(colour));
 }
 
 void Core2Display::drawText(int16_t x, int16_t y, const std::string& text, Colour colour, uint8_t size) {
     BusLock lock;
-    M5.Display.setTextColor(toColour565(colour));  // no background, so text can sit on shapes
-    M5.Display.setTextSize(size);
-    M5.Display.drawString(text.c_str(), x, y);
+    auto& gfx = target(canvas_);
+    gfx.setTextColor(toColour565(colour));  // no background, so text can sit on shapes
+    gfx.setTextSize(size);
+    gfx.drawString(text.c_str(), x, y);
 }
 
 int16_t Core2Display::textWidth(const std::string& text, uint8_t size) const {
     BusLock lock;
-    M5.Display.setTextSize(size);
-    return static_cast<int16_t>(M5.Display.textWidth(text.c_str()));
+    auto& gfx = target(canvas_);
+    gfx.setTextSize(size);
+    return static_cast<int16_t>(gfx.textWidth(text.c_str()));
 }
 
 int16_t Core2Display::textHeight(uint8_t size) const {
     BusLock lock;
-    M5.Display.setTextSize(size);
-    return static_cast<int16_t>(M5.Display.fontHeight());
+    auto& gfx = target(canvas_);
+    gfx.setTextSize(size);
+    return static_cast<int16_t>(gfx.fontHeight());
 }
 
 void Core2Display::present() {
-    // Drawing goes straight to the screen for now, so screens flicker as they're
-    // redrawn. Ticket 2.5 should draw to a buffer (an M5Canvas sprite) first.
+    if (canvas_ == nullptr) return;  // drawing already went straight to the screen
+    BusLock lock;
+    static_cast<M5Canvas*>(canvas_)->pushSprite(0, 0);
 }
 
 // ---- Input ----

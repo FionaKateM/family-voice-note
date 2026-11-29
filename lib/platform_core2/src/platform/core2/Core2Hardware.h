@@ -53,8 +53,16 @@ public:
     bool isPluggedIn() const override;
 };
 
+// The screen. With begin(true), everything is drawn into a picture of the
+// whole screen held in PSRAM, and present() sends the finished picture to the
+// screen in one go, so it never flickers. Without it (the hardware check),
+// drawing goes straight to the screen.
 class Core2Display : public Display {
 public:
+    // Call once after M5.begin(). False if there wasn't memory for the picture,
+    // in which case drawing goes straight to the screen.
+    bool begin(bool buffered);
+
     uint16_t width() const override;
     uint16_t height() const override;
     void setOn(bool on) override;
@@ -70,6 +78,7 @@ public:
     void present() override;
 
 private:
+    void* canvas_ = nullptr;  // an M5Canvas, kept out of this header
     uint8_t brightness_ = 70;
 };
 
