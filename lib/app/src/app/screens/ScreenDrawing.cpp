@@ -61,13 +61,18 @@ void centredText(Display& d, int16_t centreX, int16_t y, const std::string& text
     d.drawText(static_cast<int16_t>(centreX - d.textWidth(text, size) / 2), y, text, colour, size);
 }
 
-// Pointing right if `right`, otherwise left.
+// Pointing right if `right`, otherwise left. Centred on (cx, cy) by its width,
+// then nudged a little towards the point: the point end is mostly empty, so
+// exactly centred looks too far back. Draw it at the circle's centre, with no
+// offset of your own.
 void playTriangle(Display& d, int16_t cx, int16_t cy, int16_t size, bool right, Colour colour) {
     const int16_t s = size;
+    const int16_t back = static_cast<int16_t>((s * 3 + 2) / 4);  // from the centre to the flat side
+    const int16_t tip = static_cast<int16_t>(s * 3 / 2 - back);   // from the centre to the point
     if (right) {
-        d.fillTriangle(cx - s / 2, cy - s, cx - s / 2, cy + s, cx + s, cy, colour);
+        d.fillTriangle(cx - back, cy - s, cx - back, cy + s, cx + tip, cy, colour);
     } else {
-        d.fillTriangle(cx + s / 2, cy - s, cx + s / 2, cy + s, cx - s, cy, colour);
+        d.fillTriangle(cx + back, cy - s, cx + back, cy + s, cx - tip, cy, colour);
     }
 }
 
@@ -377,7 +382,7 @@ void Screens::drawBubble(const StoredMessage& m, int16_t top) {
     if (playingThis) {
         stopSquare(d, px, cy, 5, fill);
     } else {
-        playTriangle(d, static_cast<int16_t>(px + 2), cy, 7, true, fill);
+        playTriangle(d, px, cy, 7, true, fill);
     }
 
     // The length, small, at the end.
@@ -452,7 +457,7 @@ void Screens::drawReview() {
     if (playing_ == Playing::Recording) {
         stopSquare(d, kButtonX[0], kButtonHintY, 8, kWhite);
     } else {
-        playTriangle(d, static_cast<int16_t>(kButtonX[0] + 3), kButtonHintY, 11, true, kWhite);
+        playTriangle(d, kButtonX[0], kButtonHintY, 11, true, kWhite);
     }
     const int16_t y = kButtonHintY;
     control(d, 1, kMainControlRadius, kGreen);
