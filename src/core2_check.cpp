@@ -12,6 +12,11 @@
 // token are saved and the file is deleted. Installing the real firmware
 // afterwards (pio run -e core2 -t upload) keeps them.
 //
+// No card reader? If there's no setup.txt and nothing saved yet, paste the
+// contents of setup.txt into pio device monitor instead, then press Enter on an
+// empty line (or type END). The check writes it to the SD card as /setup.txt
+// and reads it from there, exactly as if it had been put on the card.
+//
 // Everything shown is also written to the USB serial port (pio device monitor).
 // Nothing secret is shown or logged: no token, no Wi-Fi password, no IDs.
 
@@ -21,6 +26,7 @@
 #include <string>
 
 #include "app/Version.h"
+#include "app/storage/Paths.h"
 #include "app/storage/Storage.h"
 #include "app/storage/TextRecord.h"
 #include "platform/core2/Core2Hardware.h"
@@ -90,10 +96,35 @@ void checkMemory() {
     showRow(Memory, ok ? "OK" : "not working", ok ? kGood : kBad);
 }
 
-void readSetupFile() {
+// Setup pasted over the USB cable, for when there's no card reader to hand.
+bool waitingForPaste = false;
+std::string pasteLine;
+std::string pastedText;
+int pastedLines = 0;
+bool lastWasCarriageReturn = false;
+uint32_t lastPasteHelpMs = 0;
+constexpr uint32_t kPasteHelpEveryMs = 15000;
+constexpr size_t kMaxPasteLine = 512;
+
+void printPasteHelp() {
+    logger.info("No setup.txt yet. To set up over the cable: paste the contents of your setup.txt");
+    logger.info("here, then press Enter on an empty line (or type END and press Enter).");
+    lastPasteHelpMs = millis();
+}
+
+void waitForPaste() {
+    waitingForPaste = true;
+    pasteLine.clear();
+    pastedText.clear();
+    pastedLines = 0;
+    printPasteHelp();
+}
+
+// Returns true if there's now a bot token saved.
+bool readSetupFile() {
     if (!files.isMounted()) {
         showRow(Setup, storage.settings.hasBotToken() ? "saved earlier" : "no SD card", kWaiting);
-        return;
+        return storage.settings.hasBotToken();
     }
     const fvb::SetupResult result = storage.applySetupFile();
     for (const auto& w : result.warnings) logger.warning("setup.txt: " + w);
@@ -101,15 +132,82 @@ void readSetupFile() {
     switch (result.outcome) {
         case fvb::SetupResult::Outcome::Applied:
             showRow(Setup, result.fileDeleted ? "read and saved" : "saved, not deleted", kGood);
-            break;
+            waitingForPaste = false;
+            return true;
         case fvb::SetupResult::Outcome::Rejected:
             showRow(Setup, "has problems", kBad);  // the details are on the serial port
-            break;
+            waitForPaste();
+            return false;
         case fvb::SetupResult::Outcome::NoFile:
-            if (storage.settings.hasBotToken()) showRow(Setup, "saved earlier", kGood);
-            else showRow(Setup, "no setup.txt", kBad);
-            break;
+            if (storage.settings.hasBotToken()) {
+                showRow(Setup, "saved earlier", kGood);
+                return true;
+            }
+            showRow(Setup, "paste in terminal", kWaiting);
+            waitForPaste();
+            return false;
     }
+    return false;
+}
+
+std::string trimmed(const std::string& text) {
+    const size_t start = text.find_first_not_of(" \t");
+    if (start == std::string::npos) return "";
+    const size_t end = text.find_last_not_of(" \t");
+    return text.substr(start, end - start + 1);
+}
+
+void joinWifi();
+void waitForClock();
+void checkTelegram();
+
+void finishPaste() {
+    logger.info("Got " + std::to_string(pastedLines) + " lines. Saving them as setup.txt on the SD card.");
+    const bool written = files.writeFile(fvb::paths::kSetupFile, pastedText);
+    pastedText.clear();
+    pastedLines = 0;
+    if (!written) {
+        logger.error("Couldn't write setup.txt to the SD card. Is the card in?");
+        showRow(Setup, "can't write card", kBad);
+        printPasteHelp();
+        return;
+    }
+    if (readSetupFile()) {
+        joinWifi();
+        waitForClock();
+        checkTelegram();
+    }
+}
+
+// Reads whatever has arrived on the serial port. Only the names before each =
+// are echoed back, never the values, so nothing secret ends up on screen.
+void pollPastedSetup() {
+    while (Serial.available() > 0) {
+        const char c = static_cast<char>(Serial.read());
+        // Lines can end in \n, \r or \r\n depending on the terminal.
+        if (c == '\n' && lastWasCarriageReturn) {
+            lastWasCarriageReturn = false;
+            continue;
+        }
+        lastWasCarriageReturn = (c == '\r');
+        if (c != '\n' && c != '\r') {
+            if (pasteLine.size() < kMaxPasteLine) pasteLine += c;
+            continue;
+        }
+        const std::string line = trimmed(pasteLine);
+        pasteLine.clear();
+        if (line.empty() || line == "END") {
+            if (pastedLines > 0) finishPaste();
+            continue;
+        }
+        pastedText += line + "\n";
+        ++pastedLines;
+        if (line[0] == '#') continue;
+        const size_t equals = line.find('=');
+        logger.info(equals == std::string::npos ? "Got a line with no = in it (it'll be flagged)"
+                                                : "Got " + line.substr(0, equals));
+    }
+    if (pastedLines == 0 && pasteLine.empty() && millis() - lastPasteHelpMs >= kPasteHelpEveryMs) printPasteHelp();
 }
 
 void joinWifi() {
@@ -215,7 +313,9 @@ const char* swipeName(fvb::SwipeDirection d) {
 
 void setup() {
     auto config = M5.config();
+    config.serial_baudrate = 0;  // started below, with room for a pasted setup.txt
     M5.begin(config);
+    Serial.setRxBufferSize(1024);
     Serial.begin(115200);
     leds.begin();
     flashLeds(fvb::Colour{255, 255, 255});  // all ten should light white
@@ -240,6 +340,7 @@ void setup() {
 }
 
 void loop() {
+    if (waitingForPaste) pollPastedSetup();
     input.update();
     fvb::InputEvent event;
     while (input.pollEvent(event)) {

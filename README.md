@@ -95,6 +95,8 @@ pio device monitor
 
 The screen lists each part of the device and whether it works: which Core2 it is, the SD card, internal memory, the setup file, Wi-Fi, the clock, Telegram and the battery. Green is working, red isn't, amber is waiting. Then tap and swipe the screen and press each of the three buttons: the bottom two rows say what was pressed, and the LEDs change colour (red, green, blue for the buttons, white for a tap). When nothing's pressed, one amber LED goes round, so a dead one stands out.
 
+No card reader? Put a blank card in and run the check anyway. When the Setup line says "paste in terminal", paste the contents of `secrets/setup.txt` into `pio device monitor` and press Enter on an empty line (or type `END`). The check saves it to the card as `setup.txt` and carries on as if it had been there all along. It only echoes the names before each `=`, never the values. This is a stopgap for testing, not how the real boxes will be set up.
+
 The check reads `setup.txt` the way the real firmware does: it saves the values to internal memory and deletes the file. Installing the real firmware afterwards keeps them:
 
 ```bash
