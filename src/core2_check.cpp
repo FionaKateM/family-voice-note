@@ -12,9 +12,10 @@
 // token are saved and the file is deleted. Installing the real firmware
 // afterwards (pio run -e core2 -t upload) keeps them.
 //
-// No card reader? If there's no setup.txt and nothing saved yet, paste the
-// contents of setup.txt into pio device monitor instead, then press Enter on an
-// empty line (or type END). The check writes it to the SD card as /setup.txt
+// No card reader? Paste the contents of setup.txt into pio device monitor
+// instead, at any time, then press Enter on an empty line (or type END). Once a
+// bot token is saved, only the lines being changed are needed (for example a
+// new WIFI_SSID and WIFI_PASSWORD). The check writes it to the SD card as /setup.txt
 // and reads it from there, exactly as if it had been put on the card.
 //
 // Everything shown is also written to the USB serial port (pio device monitor).
@@ -97,7 +98,6 @@ void checkMemory() {
 }
 
 // Setup pasted over the USB cable, for when there's no card reader to hand.
-bool waitingForPaste = false;
 std::string pasteLine;
 std::string pastedText;
 int pastedLines = 0;
@@ -107,17 +107,14 @@ constexpr uint32_t kPasteHelpEveryMs = 15000;
 constexpr size_t kMaxPasteLine = 512;
 
 void printPasteHelp() {
-    logger.info("No setup.txt yet. To set up over the cable: paste the contents of your setup.txt");
-    logger.info("here, then press Enter on an empty line (or type END and press Enter).");
+    if (storage.settings.hasBotToken()) {
+        logger.info("To change a setting, paste just the lines you're changing (for example WIFI_SSID");
+        logger.info("and WIFI_PASSWORD), then press Enter on an empty line (or type END and press Enter).");
+    } else {
+        logger.info("No setup.txt yet. To set up over the cable: paste the contents of your setup.txt");
+        logger.info("here, then press Enter on an empty line (or type END and press Enter).");
+    }
     lastPasteHelpMs = millis();
-}
-
-void waitForPaste() {
-    waitingForPaste = true;
-    pasteLine.clear();
-    pastedText.clear();
-    pastedLines = 0;
-    printPasteHelp();
 }
 
 // Returns true if there's now a bot token saved.
@@ -132,19 +129,19 @@ bool readSetupFile() {
     switch (result.outcome) {
         case fvb::SetupResult::Outcome::Applied:
             showRow(Setup, result.fileDeleted ? "read and saved" : "saved, not deleted", kGood);
-            waitingForPaste = false;
             return true;
         case fvb::SetupResult::Outcome::Rejected:
             showRow(Setup, "has problems", kBad);  // the details are on the serial port
-            waitForPaste();
+            printPasteHelp();
             return false;
         case fvb::SetupResult::Outcome::NoFile:
             if (storage.settings.hasBotToken()) {
                 showRow(Setup, "saved earlier", kGood);
+                printPasteHelp();
                 return true;
             }
             showRow(Setup, "paste in terminal", kWaiting);
-            waitForPaste();
+            printPasteHelp();
             return false;
     }
     return false;
@@ -173,7 +170,7 @@ void finishPaste() {
         return;
     }
     if (readSetupFile()) {
-        joinWifi();
+        if (!network.isConnected()) joinWifi();
         waitForClock();
         checkTelegram();
     }
@@ -197,7 +194,10 @@ void pollPastedSetup() {
         const std::string line = trimmed(pasteLine);
         pasteLine.clear();
         if (line.empty() || line == "END") {
-            if (pastedLines > 0) finishPaste();
+            if (pastedLines > 0) {
+                finishPaste();
+                return;  // anything typed during the checks is read next time round
+            }
             continue;
         }
         pastedText += line + "\n";
@@ -207,7 +207,12 @@ void pollPastedSetup() {
         logger.info(equals == std::string::npos ? "Got a line with no = in it (it'll be flagged)"
                                                 : "Got " + line.substr(0, equals));
     }
-    if (pastedLines == 0 && pasteLine.empty() && millis() - lastPasteHelpMs >= kPasteHelpEveryMs) printPasteHelp();
+    // Keep repeating the instructions until there's a bot token, in case the
+    // monitor was opened after they were first shown.
+    if (!storage.settings.hasBotToken() && pastedLines == 0 && pasteLine.empty() &&
+        millis() - lastPasteHelpMs >= kPasteHelpEveryMs) {
+        printPasteHelp();
+    }
 }
 
 void joinWifi() {
@@ -340,7 +345,7 @@ void setup() {
 }
 
 void loop() {
-    if (waitingForPaste) pollPastedSetup();
+    pollPastedSetup();
     input.update();
     fvb::InputEvent event;
     while (input.pollEvent(event)) {
