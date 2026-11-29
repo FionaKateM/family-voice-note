@@ -98,9 +98,14 @@
 ## 5. Quiet hours (the child's own Do Not Disturb)
 
 - Admins set the hours, e.g. 19:00 to 07:00.
-- During quiet hours the screen and LEDs are off and there are no sounds. Messages still download in the background.
+- During quiet hours the screen and LEDs are off and there are no sounds, and a new message doesn't light the screen. Messages still download in the background. (Ticket 2.12.)
+- A tap or button press shows the quiet hours screen for about 10 seconds, then it goes dark again (each tap or press starts the 10 seconds again). The screen is dim, like the idle dim (section 4), with a "Zzz" in the same style as a sleeping contact's photo and the time the box works again, e.g. 07:00.
+  - In the last 3 hours of quiet hours it also shows a row of 10 dots that go out one by one as the end gets closer, one every 18 minutes. If quiet hours are shorter than 3 hours, the countdown runs the whole time (one dot every tenth of them).
+  - Taps and presses while it shows do nothing else: they never open a contact, play anything or start a recording.
+- Quiet hours wait for a voice note that's playing, or a recording being made, to finish before the screen goes dark. A recording left on review stays there through quiet hours.
+- Admins can try the quiet hours screen during the day with `/quiettest 100` (pretend it's quiet hours, with 100 minutes left) and `/quiettest off`. It's kept in memory only, so restarting the box stops it too. It isn't listed in `/help`.
 - Bot commands are still answered straight away. The device keeps checking Telegram at normal speed during quiet hours.
-- When quiet hours end, the unread LEDs come on if anything arrived overnight, and any missed low battery sound plays.
+- When quiet hours end, the screen comes back as it does from the idle dim (a recording on review stays there; otherwise the contacts list, on the first contact with unread messages), the unread LEDs come on if anything arrived overnight, and any missed low battery sound plays.
 
 ## 6. Setup and status screens
 

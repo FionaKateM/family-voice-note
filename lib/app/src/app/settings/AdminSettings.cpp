@@ -732,6 +732,9 @@ AdminSettings::AdminSettings(Bot& bot, Storage& storage, InviteFlows& invites, F
                         ctx.reply(done.empty() ? "Send a number of seconds from 10 to 900, for example /maxrecording 360."
                                                : done);
                     });
+    // For trying the quiet hours screen without waiting for the evening.
+    bot_.addCommand("quiettest", Roles::kAdmin, "",
+                    [this](Context& ctx, const std::string& arg) { quietTest(ctx, arg); });
     bot_.addCommand("idledim", Roles::kAdmin, "",
                     [this](Context& ctx, const std::string& arg) {
                         if (arg.empty()) return open(ctx, "dim");
@@ -807,6 +810,36 @@ std::string AdminSettings::setVolume(bool alert, uint8_t percent) {
 std::string AdminSettings::setMaxRecording(uint32_t seconds) {
     if (!storage_.settings.setMaxRecordingSeconds(seconds)) return "";
     return "The longest voice note is now " + describeSeconds(seconds) + ".";
+}
+
+void AdminSettings::quietTest(Context& ctx, const std::string& arg) {
+    DeviceSettings& settings = storage_.settings;
+    const std::string a = lower(text::trim(arg));
+    if (a == "off" || a == "stop") {
+        settings.pretendQuietHours(0, 0);
+        ctx.reply("Stopped pretending it's quiet hours.");
+        return;
+    }
+    uint64_t minutes = 0;
+    if (!text::parseUint(a, minutes) || minutes < 1 || minutes > 24 * 60) {
+        ctx.reply("Send /quiettest and how many minutes of quiet hours should be left, for example /quiettest 100. "
+                  "The box pretends it's quiet hours until then. /quiettest off stops it.");
+        return;
+    }
+    if (ctx.now() == 0 || settings.timezone().empty()) {
+        ctx.reply("The box needs to know the time and its time zone first.");
+        return;
+    }
+    // As long as tonight's real quiet hours, so the countdown dots behave as
+    // they would at night. 12 hours if quiet hours are off.
+    const uint32_t real = (settings.quietEnd() + 24 * 60 - settings.quietStart()) % (24 * 60);
+    settings.pretendQuietHours(ctx.now() + static_cast<int64_t>(minutes) * 60, real == 0 ? 12 * 60 : real);
+    QuietHoursInfo info;
+    quietHoursInfo(settings, ctx.clock(), info);
+    ctx.reply("Pretending it's quiet hours until " + formatHourMinute(info.endMinute) + " (" + std::to_string(minutes) +
+              (minutes == 1 ? " minute" : " minutes") + " from now). The screen and lights go off within a second; "
+              "tap the box to see the quiet hours screen. Send /quiettest off to stop. Nothing is saved, so "
+              "restarting the box stops it too.");
 }
 
 std::string AdminSettings::setIdleDim(uint32_t seconds) {

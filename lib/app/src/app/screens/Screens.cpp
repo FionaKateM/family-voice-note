@@ -47,8 +47,9 @@ void Screens::tick() {
     // Idle dim. The time doesn't count while something is playing or recording.
     const bool busy = screen_ == Screen::Starting || screen_ == Screen::Recording || playing_ != Playing::Nothing;
     if (busy) idleSince_ = now;
+    checkQuietHours(now, busy);
     const uint64_t dimAfterMs = static_cast<uint64_t>(storage_.settings.idleDimSeconds()) * 1000;
-    if (!dimmed_ && now - idleSince_ >= dimAfterMs) dimScreen();
+    if (!quiet_ && !dimmed_ && now - idleSince_ >= dimAfterMs) dimScreen();
 
     if ((screen_ == Screen::Contact || screen_ == Screen::Volume) && playing_ == Playing::Nothing &&
         now - lastActivity_ >= kContactTimeoutMs) {
@@ -106,6 +107,16 @@ void Screens::tick() {
 
 void Screens::handle(const InputEvent& event) {
     const uint64_t now = hw_.clock.millisSinceBoot();
+    // Quiet hours: a tap or press only shows the quiet hours screen (again).
+    if (quiet_) {
+        if (quietShownUntil_ == 0) {
+            hw_.display.setBrightness(kDimBrightness);
+            hw_.display.setOn(true);
+        }
+        quietShownUntil_ = now + kQuietScreenMs;
+        dirty_ = true;
+        return;
+    }
     idleSince_ = now;
     // A tap or press on a dimmed screen only brightens it.
     if (dimmed_) {
@@ -168,6 +179,46 @@ void Screens::goToContact() {
     }
     scroll_ = 0;  // the newest, so a message just sent is in view
     show(Screen::Contact);
+}
+
+void Screens::checkQuietHours(uint64_t now, bool busy) {
+    // The quiet hours screen goes dark again after a while.
+    if (quiet_ && quietShownUntil_ != 0 && now >= quietShownUntil_) {
+        quietShownUntil_ = 0;
+        hw_.display.setOn(false);
+    }
+    if (quietChecked_ && now - lastQuietCheck_ < kQuietCheckMs) return;
+    quietChecked_ = true;
+    lastQuietCheck_ = now;
+    const bool quietNow = isQuietHours(storage_.settings, hw_.clock);
+    // Quiet hours never cut off a voice note or a recording: they start once
+    // it's finished.
+    if (quietNow && !quiet_ && busy) return;
+    switch (quietWatch_.update(quietNow)) {
+        case QuietHoursWatcher::Change::Started: startQuietHours(); break;
+        case QuietHoursWatcher::Change::Ended: endQuietHours(); break;
+        case QuietHoursWatcher::Change::None: break;
+    }
+}
+
+void Screens::startQuietHours() {
+    quiet_ = true;
+    quietShownUntil_ = 0;
+    dimmed_ = false;
+    hw_.display.setOn(false);
+    ledMode_ = 0xff;  // so the LEDs are sent again (off)
+    hw_.log.info("Quiet hours: screen and lights off");
+}
+
+void Screens::endQuietHours() {
+    quiet_ = false;
+    quietShownUntil_ = 0;
+    hw_.display.setOn(true);
+    ledMode_ = 0xff;  // the unread LEDs come back on, if there's anything unread
+    hw_.log.info("Quiet hours over");
+    // Back as from idle dim: review stays, otherwise the list on the first
+    // contact with unread messages, or the one it was on.
+    wake();
 }
 
 void Screens::dimScreen() {
@@ -649,7 +700,9 @@ void Screens::updateLeds(uint64_t now) {
     // device (ticket 2.5); this just makes the desktop window show something.
     uint8_t mode = 0;
     uint8_t value = 0;
-    if (screen_ == Screen::Recording) {
+    if (quiet_) {
+        // Off in quiet hours (requirements section 5).
+    } else if (screen_ == Screen::Recording) {
         mode = 1;
         value = static_cast<uint8_t>((hw_.audio.inputLevel() * hw_.leds.count() + 50) / 100);
     } else if (anyUnread_) {

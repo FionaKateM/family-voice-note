@@ -96,5 +96,16 @@ int main(int argc, char** argv) {
     save(canvas, "11-list-unread-side");
     fh.clock.bootMs += storage.settings.idleDimSeconds() * 1000; screens.tick();
     save(canvas, "12-holding");
+    fh.input.press(Button::Left); deliver();   // wake
+    // Quiet hours, pretending (as /quiettest does): 100 minutes left of a
+    // 12-hour night, so 6 of the 10 dots are lit; then 5 hours left, no dots.
+    storage.settings.pretendQuietHours(kNow + 100 * 60, 12 * 60);
+    fh.clock.bootMs += Screens::kQuietCheckMs; screens.tick();
+    fh.input.press(Button::Left); deliver();
+    save(canvas, "13-quiet-countdown");
+    storage.settings.pretendQuietHours(kNow + 300 * 60, 12 * 60);
+    fh.input.press(Button::Left); deliver();
+    fh.clock.bootMs += Screens::kRefreshMs; screens.tick();
+    save(canvas, "14-quiet");
     return 0;
 }

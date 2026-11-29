@@ -598,6 +598,82 @@ void test_formatting() {
     TEST_ASSERT_EQUAL_STRING("", weekdayName(7).c_str());
 }
 
+// ---- Time left in quiet hours, and the countdown (ticket 2.12) ----
+
+void test_quiet_hours_info() {
+    FakeSettingsStore store;
+    DeviceSettings settings(store);
+    FakeClock clock;
+    clock.timeSet = true;
+    settings.setTimezone("Europe/London");  // 19:00 to 07:00
+    QuietHoursInfo info;
+    clock.unixSeconds = at(2026, 12, 15, 12, 0);
+    TEST_ASSERT_FALSE(quietHoursInfo(settings, clock, info));
+
+    clock.unixSeconds = at(2026, 12, 16, 5, 0);  // 05:00 GMT
+    TEST_ASSERT_TRUE(quietHoursInfo(settings, clock, info));
+    TEST_ASSERT_EQUAL(7 * 60, info.endMinute);
+    TEST_ASSERT_EQUAL(120, info.minutesLeft);
+    TEST_ASSERT_EQUAL(12 * 60, info.lengthMinutes);
+
+    clock.unixSeconds = at(2026, 12, 16, 6, 59) + 30;  // 06:59:30: the last minute
+    TEST_ASSERT_TRUE(quietHoursInfo(settings, clock, info));
+    TEST_ASSERT_EQUAL(1, info.minutesLeft);
+}
+
+void test_quiet_countdown_dots() {
+    QuietHoursInfo night;
+    night.lengthMinutes = 12 * 60;
+    // Only in the last 3 hours.
+    night.minutesLeft = 181;
+    TEST_ASSERT_EQUAL(0, quietCountdownDots(night));
+    // All 10 at 3 hours, one going out every 18 minutes.
+    night.minutesLeft = 180;
+    TEST_ASSERT_EQUAL(10, quietCountdownDots(night));
+    night.minutesLeft = 163;
+    TEST_ASSERT_EQUAL(10, quietCountdownDots(night));
+    night.minutesLeft = 162;
+    TEST_ASSERT_EQUAL(9, quietCountdownDots(night));
+    night.minutesLeft = 19;
+    TEST_ASSERT_EQUAL(2, quietCountdownDots(night));
+    night.minutesLeft = 18;
+    TEST_ASSERT_EQUAL(1, quietCountdownDots(night));
+    night.minutesLeft = 1;
+    TEST_ASSERT_EQUAL(1, quietCountdownDots(night));
+
+    // Shorter than 3 hours: the countdown runs the whole time.
+    QuietHoursInfo nap;
+    nap.lengthMinutes = 60;
+    nap.minutesLeft = 60;
+    TEST_ASSERT_EQUAL(10, quietCountdownDots(nap));
+    nap.minutesLeft = 30;
+    TEST_ASSERT_EQUAL(5, quietCountdownDots(nap));
+    nap.minutesLeft = 6;
+    TEST_ASSERT_EQUAL(1, quietCountdownDots(nap));
+}
+
+void test_pretend_quiet_hours() {
+    FakeSettingsStore store;
+    DeviceSettings settings(store);
+    FakeClock clock;
+    clock.timeSet = true;
+    settings.setTimezone("Europe/London");
+    clock.unixSeconds = at(2026, 12, 15, 12, 0);  // noon: not quiet hours
+    settings.pretendQuietHours(clock.unixSeconds + 100 * 60, 12 * 60);
+    QuietHoursInfo info;
+    TEST_ASSERT_TRUE(isQuietHours(settings, clock));
+    TEST_ASSERT_TRUE(quietHoursInfo(settings, clock, info));
+    TEST_ASSERT_EQUAL(13 * 60 + 40, info.endMinute);  // 13:40
+    TEST_ASSERT_EQUAL(100, info.minutesLeft);
+    TEST_ASSERT_EQUAL(6, quietCountdownDots(info));
+    // Over once the time has passed, or when stopped.
+    clock.unixSeconds += 100 * 60;
+    TEST_ASSERT_FALSE(isQuietHours(settings, clock));
+    clock.unixSeconds -= 60;
+    settings.pretendQuietHours(0, 0);
+    TEST_ASSERT_FALSE(isQuietHours(settings, clock));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_dates_round_trip);
@@ -624,5 +700,8 @@ int main() {
     RUN_TEST(test_contact_asleep_in_their_own_timezone);
     RUN_TEST(test_contact_not_asleep_when_unknown);
     RUN_TEST(test_formatting);
+    RUN_TEST(test_quiet_hours_info);
+    RUN_TEST(test_quiet_countdown_dots);
+    RUN_TEST(test_pretend_quiet_hours);
     return UNITY_END();
 }

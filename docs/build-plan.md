@@ -75,6 +75,12 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **2.11 Possessive names.** Decided 29 Nov 2026, built on branch `possessive-names` (requirements section 9). Wherever a name is made possessive, on the box or in bot messages (the child's name or a contact's), a name ending in s or S gets just an apostrophe: "Dennis' voice box", not "Dennis's". One helper, `possessive` in `lib/app/src/app/Names.h`, used everywhere: the starting and holding screens, and every bot message that made a name possessive.
 
+**2.12 Quiet hours on the box.** Decided 29 Nov 2026, built on branch `ticket-2.12-quiet-hours` (requirements section 5). Before this, quiet hours only stopped the chimes and held the low battery sound; the screen and LEDs stayed on.
+- During quiet hours the screen and LEDs are off, with no sounds, and a new message doesn't light the screen.
+- A tap or press shows the quiet hours screen for about 10 seconds, then it goes dark again. It's dim, like the idle dim, with a Zzz in the same style as a sleeping contact's photo and the time the box works again. In the last 3 hours (or all of quiet hours, if they're shorter) a row of 10 dots goes out one by one, one every 18 minutes. Taps and presses while it shows do nothing else.
+- When quiet hours end, the unread LEDs come on if anything arrived, and any missed low battery sound plays.
+- `/quiettest <minutes>` (admins, not in `/help`) pretends it's quiet hours with that long left, to try it during the day; `/quiettest off` stops it.
+
 ## Stage 3: Three devices
 
 Goal: all three devices installed and working, set up by someone who isn't technical.

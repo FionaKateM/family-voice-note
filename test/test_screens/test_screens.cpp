@@ -410,6 +410,7 @@ void test_details_show_their_time_sleep_and_message_counts() {
     c.timezone = "Europe/London";
     const uint32_t granny = box.storage.people.addContact(c);
     box.storage.settings.setTimezone("Asia/Tokyo");  // the box is 9 hours ahead
+    box.storage.settings.setQuietHours(0, 0);        // 23:32 there: not quiet hours for this test
     box.addUnread(granny, kNow - 60);
     box.addUnread(granny, kNow - 30);
     box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Waiting, kNow);
@@ -1401,16 +1402,18 @@ void test_new_message_brightens_the_screen_and_restarts_the_time() {
     TEST_ASSERT_TRUE(box.screens.isDimmed());
 }
 
-void test_new_message_in_quiet_hours_doesnt_brighten_the_screen() {
+void test_new_message_in_quiet_hours_doesnt_light_the_screen() {
     Box box;
     box.addContact("Granny");
     const uint32_t grandad = box.addContact("Grandad");
     makeItQuietHours(box);
     box.start();
-    box.wait(kDimMs);
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_TRUE(box.screens.isQuiet());
     box.addUnread(grandad);
     box.wait(Screens::kRefreshMs);
-    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    TEST_ASSERT_FALSE(box.hw.display.on);
+    TEST_ASSERT_FALSE(box.screens.isQuietScreenShowing());
 }
 
 // ---------------------------------------------------------------------------
@@ -1512,6 +1515,164 @@ void test_child_name_ending_in_s_on_the_box() {
     TEST_ASSERT_FALSE(box.hw.display.shows("Dennis's"));
 }
 
+// ---------------------------------------------------------------------------
+// Quiet hours (ticket 2.12). makeItQuietHours: 14:00 to 15:00, and it's 14:32:05.
+
+namespace {
+// The countdown dots on the quiet hours screen: (lit, out).
+std::pair<int, int> countdownDots(const Box& box) {
+    int lit = 0, out = 0;
+    for (const auto& c : box.hw.display.shownCircles) {
+        if (c.y != 202 || c.radius != 7) continue;
+        if (c.colour.r > 200) ++lit; else ++out;
+    }
+    return {lit, out};
+}
+}  // namespace
+
+void test_quiet_hours_turn_the_screen_and_lights_off() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    makeItQuietHours(box);
+    box.start();
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_TRUE(box.screens.isQuiet());
+    TEST_ASSERT_FALSE(box.hw.display.on);
+    TEST_ASSERT_TRUE(box.hw.leds.allShown(Colour{0, 0, 0}));  // no unread pulse
+    // And it stays that way: no dimming or holding screen.
+    box.wait(10 * 60 * 1000);
+    TEST_ASSERT_FALSE(box.hw.display.on);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+}
+
+void test_tap_in_quiet_hours_shows_the_quiet_screen_for_10_seconds() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    makeItQuietHours(box);
+    box.start();
+    box.wait(Screens::kQuietCheckMs);
+    box.tap(kPhotoX, kPhotoY);  // would open Granny
+    TEST_ASSERT_TRUE(box.screens.isQuietScreenShowing());
+    TEST_ASSERT_TRUE(box.hw.display.on);
+    TEST_ASSERT_EQUAL(Screens::kDimBrightness, box.hw.display.brightness);
+    TEST_ASSERT_TRUE(box.hw.display.shows("15:00"));  // when the box works again
+    TEST_ASSERT_TRUE(box.hw.display.shows("Z"));
+    TEST_ASSERT_FALSE(box.hw.display.shows("Granny"));
+    // Taps and presses do nothing else.
+    box.press(Button::Middle);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_EQUAL(granny, box.screens.currentContact());
+    TEST_ASSERT_TRUE(box.hw.audio.recording.empty());
+    // Dark again 10 seconds after the last one.
+    box.wait(Screens::kQuietScreenMs - 1);
+    TEST_ASSERT_TRUE(box.hw.display.on);
+    box.wait(1);
+    TEST_ASSERT_FALSE(box.hw.display.on);
+    TEST_ASSERT_FALSE(box.screens.isQuietScreenShowing());
+}
+
+void test_quiet_screen_countdown_for_short_quiet_hours() {
+    Box box;
+    box.addContact("Granny");
+    makeItQuietHours(box);  // an hour, so the countdown runs the whole time
+    box.start();
+    box.wait(Screens::kQuietCheckMs);
+    box.press(Button::Left);
+    // 27 minutes 55 seconds left of 60: 5 of 10 dots.
+    TEST_ASSERT_EQUAL(5, countdownDots(box).first);
+    TEST_ASSERT_EQUAL(5, countdownDots(box).second);
+}
+
+void test_no_countdown_until_the_last_3_hours() {
+    Box box;
+    box.addContact("Granny");
+    box.storage.settings.setTimezone("Europe/London");
+    box.storage.settings.setQuietHours(12 * 60, 19 * 60);  // 4 hours 28 minutes left
+    box.start();
+    box.wait(Screens::kQuietCheckMs);
+    box.press(Button::Left);
+    TEST_ASSERT_TRUE(box.hw.display.shows("19:00"));
+    TEST_ASSERT_EQUAL(0, countdownDots(box).first + countdownDots(box).second);
+}
+
+void test_end_of_quiet_hours_brings_back_the_lights_and_missed_sounds() {
+    Box box;
+    box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    makeItQuietHours(box);
+    box.start();
+    box.wait(Screens::kQuietCheckMs);
+    box.addUnread(grandad);  // arrives overnight: no chime, no light
+    box.screens.queueSound(Sound::LowBattery);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_TRUE(box.hw.audio.sounds.empty());
+    TEST_ASSERT_TRUE(box.hw.leds.allShown(Colour{0, 0, 0}));
+
+    box.hw.clock.unixSeconds += 30 * 60;  // 15:02
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_FALSE(box.screens.isQuiet());
+    TEST_ASSERT_TRUE(box.hw.display.on);
+    TEST_ASSERT_EQUAL(Screens::kScreenBrightness, box.hw.display.brightness);
+    // On the list, at Grandad, whose message arrived overnight.
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_EQUAL(grandad, box.screens.currentContact());
+    box.wait(Screens::kFrameMs);
+    TEST_ASSERT_FALSE(box.hw.leds.allShown(Colour{0, 0, 0}));  // the unread pulse
+    TEST_ASSERT_EQUAL(1, box.hw.audio.sounds.size());
+    TEST_ASSERT_TRUE(box.hw.audio.sounds[0].first == Sound::LowBattery);
+}
+
+void test_quiet_hours_wait_for_a_voice_note_to_finish() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.start();
+    box.open();
+    box.tapBubble(0);
+    makeItQuietHours(box);
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_FALSE(box.screens.isQuiet());  // still playing
+    box.finishPlaying();
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_TRUE(box.screens.isQuiet());
+}
+
+void test_recording_on_review_waits_through_quiet_hours() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.open();
+    box.record(4000);
+    makeItQuietHours(box);
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_TRUE(box.screens.isQuiet());
+    box.press(Button::Middle);  // send, if it weren't quiet hours
+    TEST_ASSERT_TRUE(box.storage.outbox.empty());
+    box.hw.clock.unixSeconds += 30 * 60;
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
+    TEST_ASSERT_TRUE(box.hw.files.exists(paths::kRecording));
+}
+
+void test_pretend_quiet_hours_on_the_box() {
+    Box box;
+    box.addContact("Granny");
+    box.storage.settings.setTimezone("Europe/London");
+    box.storage.settings.setQuietHours(19 * 60, 7 * 60);
+    box.start();
+    TEST_ASSERT_FALSE(box.screens.isQuiet());
+    box.storage.settings.pretendQuietHours(kNow + 100 * 60, 12 * 60);  // 100 minutes left
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_TRUE(box.screens.isQuiet());
+    box.press(Button::Left);
+    TEST_ASSERT_TRUE(box.hw.display.shows("16:12"));
+    TEST_ASSERT_EQUAL(6, countdownDots(box).first);
+    box.storage.settings.pretendQuietHours(0, 0);
+    box.wait(Screens::kQuietCheckMs);
+    TEST_ASSERT_FALSE(box.screens.isQuiet());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_starts_with_name_and_version_then_home);
@@ -1599,9 +1760,17 @@ int main(int, char**) {
     RUN_TEST(test_idle_time_doesnt_count_while_playing);
     RUN_TEST(test_idle_time_doesnt_count_while_recording);
     RUN_TEST(test_new_message_brightens_the_screen_and_restarts_the_time);
-    RUN_TEST(test_new_message_in_quiet_hours_doesnt_brighten_the_screen);
+    RUN_TEST(test_new_message_in_quiet_hours_doesnt_light_the_screen);
     RUN_TEST(test_unread_glow_behind_middle_and_side_contacts);
     RUN_TEST(test_zzz_is_on_top_of_the_photo);
     RUN_TEST(test_child_name_ending_in_s_on_the_box);
+    RUN_TEST(test_quiet_hours_turn_the_screen_and_lights_off);
+    RUN_TEST(test_tap_in_quiet_hours_shows_the_quiet_screen_for_10_seconds);
+    RUN_TEST(test_quiet_screen_countdown_for_short_quiet_hours);
+    RUN_TEST(test_no_countdown_until_the_last_3_hours);
+    RUN_TEST(test_end_of_quiet_hours_brings_back_the_lights_and_missed_sounds);
+    RUN_TEST(test_quiet_hours_wait_for_a_voice_note_to_finish);
+    RUN_TEST(test_recording_on_review_waits_through_quiet_hours);
+    RUN_TEST(test_pretend_quiet_hours_on_the_box);
     return UNITY_END();
 }
