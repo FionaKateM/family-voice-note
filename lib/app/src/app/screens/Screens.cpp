@@ -186,22 +186,16 @@ void Screens::handleHome(const InputEvent& event) {
         case InputEvent::Type::Swipe:
             if (event.swipe == SwipeDirection::Left) moveContact(1);
             if (event.swipe == SwipeDirection::Right) moveContact(-1);
-            if (event.swipe == SwipeDirection::Up) {
-                stopPlaying();
-                historySelected_ = 0;
-                historyTop_ = 0;
-                loadHistory();
-                show(Screen::History);
-            }
             break;
         case InputEvent::Type::Tap:
-            if (event.x < kHistoryIconRight && event.y < kHistoryIconBottom) {
-                InputEvent up;
-                up.type = InputEvent::Type::Swipe;
-                up.swipe = SwipeDirection::Up;
-                handleHome(up);
-            } else if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius)) {
+            if (insideCircle(event.x, event.y, kPhotoX, kPhotoY, kPhotoRadius)) {
                 playOnHome();
+            } else if (contacts_.size() > 2 &&
+                       insideCircle(event.x, event.y, kSidePhotoLeftX, kPhotoY, kSidePhotoRadius)) {
+                moveContact(-1);
+            } else if (contacts_.size() > 1 &&
+                       insideCircle(event.x, event.y, kSidePhotoRightX, kPhotoY, kSidePhotoRadius)) {
+                moveContact(1);
             }
             break;
     }
@@ -221,6 +215,18 @@ void Screens::playOnHome() {
     auto it = std::find_if(messages.begin(), messages.end(),
                            [](const StoredMessage& m) { return m.status == StoredMessage::Status::Unread; });
     playMessage(view->contact.number, it != messages.end() ? *it : messages.back());
+}
+
+// History isn't reachable from the home screen at the moment: the list of
+// times didn't work for a child, and a new way in is still being designed. The
+// screen itself is kept, and this opens it.
+void Screens::openHistory() {
+    if (screen_ != Screen::Home) return;
+    stopPlaying();
+    historySelected_ = 0;
+    historyTop_ = 0;
+    loadHistory();
+    show(Screen::History);
 }
 
 // ---------------------------------------------------------------------------

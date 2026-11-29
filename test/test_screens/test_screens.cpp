@@ -156,6 +156,40 @@ void test_buttons_and_swipes_move_between_contacts_and_wrap_round() {
     TEST_ASSERT_EQUAL(b, box.screens.currentContact());
 }
 
+void test_tapping_the_side_contacts_moves_to_them() {
+    Box box;
+    const uint32_t a = box.addContact("Granny");
+    const uint32_t b = box.addContact("Grandad");
+    const uint32_t c = box.addContact("Auntie");
+    box.start();
+    TEST_ASSERT_TRUE(box.hw.display.shows("Granny"));
+    box.tap(282, 92);  // the next one, on the right
+    TEST_ASSERT_EQUAL(b, box.screens.currentContact());
+    box.tap(38, 92);  // the previous one, on the left
+    TEST_ASSERT_EQUAL(a, box.screens.currentContact());
+    box.tap(38, 92);  // wraps round to the last
+    TEST_ASSERT_EQUAL(c, box.screens.currentContact());
+}
+
+void test_with_two_contacts_the_other_is_only_on_the_right() {
+    Box box;
+    const uint32_t a = box.addContact("Granny");
+    box.addContact("Grandad");
+    box.start();
+    box.tap(38, 92);  // nothing on the left
+    TEST_ASSERT_EQUAL(a, box.screens.currentContact());
+}
+
+void test_swiping_up_no_longer_opens_history() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.swipe(SwipeDirection::Up);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    box.tap(20, 20);  // where the history icon was
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+}
+
 void test_new_contact_does_not_move_the_child_along() {
     Box box;
     box.addContact("Granny");
@@ -520,7 +554,8 @@ void test_history_lists_newest_first_and_plays_the_highlighted_message() {
     const uint32_t newer = box.addMessage(granny, StoredMessage::Direction::Sent, StoredMessage::Status::Waiting);
     box.start();
 
-    box.swipe(SwipeDirection::Up);
+    box.screens.openHistory();
+    box.wait(0);  // one loop, so the screen is drawn
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::History);
     TEST_ASSERT_EQUAL(0, box.screens.historySelection());
 
@@ -544,7 +579,8 @@ void test_history_tap_plays_that_row_and_back_goes_home() {
     const uint32_t older = box.addUnread(granny, kNow - 3600);
     box.addUnread(granny, kNow);
     box.start();
-    box.tap(20, 20);  // the list icon
+    box.screens.openHistory();
+    box.wait(0);  // one loop, so the screen is drawn
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::History);
 
     box.tap(160, 40 + 40 + 20);  // second row
@@ -561,7 +597,8 @@ void test_history_scrolls_to_keep_the_selection_in_view() {
     const uint32_t granny = box.addContact("Granny");
     for (int i = 0; i < 8; ++i) box.addUnread(granny, kNow - i);
     box.start();
-    box.swipe(SwipeDirection::Up);
+    box.screens.openHistory();
+    box.wait(0);  // one loop, so the screen is drawn
     for (int i = 0; i < 6; ++i) box.press(Button::Right);
     TEST_ASSERT_EQUAL(6, box.screens.historySelection());
 
@@ -579,7 +616,8 @@ void test_history_shows_times_in_the_box_timezone() {
     box.addUnread(granny, kNow);  // 14:32 UTC
     box.storage.settings.setTimezone("Asia/Tokyo");
     box.start();
-    box.swipe(SwipeDirection::Up);
+    box.screens.openHistory();
+    box.wait(0);  // one loop, so the screen is drawn
     TEST_ASSERT_TRUE(box.hw.display.shows("1 Nov 23:32"));
     TEST_ASSERT_TRUE(box.hw.display.shows("0:05"));
 }
@@ -588,7 +626,8 @@ void test_empty_history() {
     Box box;
     box.addContact("Granny");
     box.start();
-    box.swipe(SwipeDirection::Up);
+    box.screens.openHistory();
+    box.wait(0);  // one loop, so the screen is drawn
     TEST_ASSERT_TRUE(box.hw.display.shows("No messages yet"));
     box.press(Button::Middle);  // nothing to play, nothing breaks
     TEST_ASSERT_TRUE(box.hw.audio.playing.empty());
@@ -629,6 +668,9 @@ int main(int, char**) {
     RUN_TEST(test_starts_with_name_and_version_then_home);
     RUN_TEST(test_no_contacts_screen_until_one_is_added);
     RUN_TEST(test_buttons_and_swipes_move_between_contacts_and_wrap_round);
+    RUN_TEST(test_tapping_the_side_contacts_moves_to_them);
+    RUN_TEST(test_with_two_contacts_the_other_is_only_on_the_right);
+    RUN_TEST(test_swiping_up_no_longer_opens_history);
     RUN_TEST(test_new_contact_does_not_move_the_child_along);
     RUN_TEST(test_removed_contact_falls_back_to_the_first);
     RUN_TEST(test_input_ignored_while_starting);

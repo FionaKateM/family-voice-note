@@ -178,6 +178,20 @@ void Screens::drawPhoto(const Contact& contact, int16_t cx, int16_t cy, int16_t 
                letter, dimmed ? kGrey : kWhite, size);
 }
 
+// A neighbouring contact (step -1 is the previous one, 1 the next), small, at
+// x. A red dot shows they have unread messages; asleep ones are dimmed.
+void Screens::drawSideContact(int step, int16_t x) {
+    Display& d = hw_.display;
+    const int count = static_cast<int>(contacts_.size());
+    int index = 0;
+    for (int i = 0; i < count; ++i) {
+        if (contacts_[i].contact.number == currentNumber_) index = i;
+    }
+    const ContactView& side = contacts_[((index + step) % count + count) % count];
+    drawPhoto(side.contact, x, kPhotoY, kSidePhotoRadius, side.asleep);
+    if (side.unread > 0) d.fillCircle(static_cast<int16_t>(x + 24), static_cast<int16_t>(kPhotoY - 24), 8, kRed);
+}
+
 void Screens::drawHome() {
     Display& d = hw_.display;
     const ContactView* view = current();
@@ -187,11 +201,10 @@ void Screens::drawHome() {
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
-    // History icon: a little list, top left.
-    for (int i = 0; i < 3; ++i) {
-        d.fillRect(14, static_cast<int16_t>(14 + i * 10), 6, 6, kGrey);
-        d.fillRect(24, static_cast<int16_t>(14 + i * 10), 22, 6, kGrey);
-    }
+    // The previous and next contacts, smaller, either side. With two contacts
+    // there's only one other, so it goes on the right.
+    if (contacts_.size() > 1) drawSideContact(1, kSidePhotoRightX);
+    if (contacts_.size() > 2) drawSideContact(-1, kSidePhotoLeftX);
 
     drawPhoto(view->contact, kPhotoX, kPhotoY, kPhotoRadius, view->asleep);
 

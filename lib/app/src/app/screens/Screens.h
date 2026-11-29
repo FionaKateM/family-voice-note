@@ -73,6 +73,9 @@ public:
     // or recording ends, and redraws when needed.
     void tick();
     void handle(const InputEvent& event);
+    // Opens the history screen for the current contact. There's no way in from
+    // the home screen for now (see Screens.cpp).
+    void openHistory();
 
     // ---- For tests ----
     Screen screen() const { return screen_; }
@@ -130,6 +133,7 @@ private:
     void drawStarting();
     void drawNoContacts();
     void drawHome();
+    void drawSideContact(int step, int16_t x);
     void drawRecording();
     void drawReview();
     void drawConfirm();

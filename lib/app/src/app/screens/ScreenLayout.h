@@ -20,8 +20,11 @@ constexpr int16_t kButtonHintY = 212;
 constexpr int16_t kPhotoX = 160;
 constexpr int16_t kPhotoY = 92;
 constexpr int16_t kPhotoRadius = 66;
-constexpr int16_t kHistoryIconRight = 56;   // tap area: top left corner
-constexpr int16_t kHistoryIconBottom = 52;
+// The previous and next contacts, smaller, either side of the current one, so
+// the child can see where swiping goes. Tapping one moves to it.
+constexpr int16_t kSidePhotoRadius = 34;
+constexpr int16_t kSidePhotoLeftX = 38;
+constexpr int16_t kSidePhotoRightX = 282;
 
 // Review: the bottom strip is split into three, one per button.
 constexpr int16_t kReviewActionsTop = 170;

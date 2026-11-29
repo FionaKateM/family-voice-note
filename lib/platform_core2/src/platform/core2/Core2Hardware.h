@@ -87,7 +87,8 @@ private:
         void* sprite = nullptr;  // an M5Canvas
         uint32_t lastUsed = 0;
     };
-    static constexpr int kPhotoCacheSize = 6;
+    // Enough for every contact at both sizes, so swiping never waits on a decode.
+    static constexpr int kPhotoCacheSize = 24;
     CachedPhoto photos_[kPhotoCacheSize];
     uint32_t photoUses_ = 0;
 
