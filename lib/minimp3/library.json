@@ -1,0 +1,6 @@
+{
+  "name": "minimp3",
+  "description": "minimp3 MP3 decoder, single header, from https://github.com/lieff/minimp3. CC0 (public domain), see LICENSE. Used on the device only.",
+  "frameworks": "*",
+  "platforms": "*"
+}

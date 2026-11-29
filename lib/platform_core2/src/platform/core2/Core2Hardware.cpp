@@ -6,6 +6,22 @@
 
 namespace fvb {
 
+// ---- Bus lock ----
+
+namespace {
+SemaphoreHandle_t busMutex() {
+    static SemaphoreHandle_t mutex = xSemaphoreCreateRecursiveMutex();
+    return mutex;
+}
+}  // namespace
+
+BusLock::BusLock() { xSemaphoreTakeRecursive(busMutex(), portMAX_DELAY); }
+BusLock::~BusLock() { xSemaphoreGiveRecursive(busMutex()); }
+
+// ---- Random numbers ----
+
+uint32_t Core2Random::next() { return esp_random(); }
+
 // ---- Clock ----
 
 uint64_t Core2Clock::millisSinceBoot() const { return millis(); }
@@ -47,45 +63,64 @@ bool Core2Power::isPluggedIn() const { return M5.Power.getVBUSVoltage() > 4000; 
 
 // ---- Display ----
 
-uint16_t Core2Display::width() const { return M5.Display.width(); }
-uint16_t Core2Display::height() const { return M5.Display.height(); }
+uint16_t Core2Display::width() const {
+    BusLock lock;
+    return M5.Display.width();
+}
+uint16_t Core2Display::height() const {
+    BusLock lock;
+    return M5.Display.height();
+}
 
-void Core2Display::setOn(bool on) { M5.Display.setBrightness(on ? brightness_ * 255 / 100 : 0); }
+void Core2Display::setOn(bool on) {
+    BusLock lock;
+    M5.Display.setBrightness(on ? brightness_ * 255 / 100 : 0);
+}
 
 void Core2Display::setBrightness(uint8_t percent) {
+    BusLock lock;
     brightness_ = percent > 100 ? 100 : percent;
     M5.Display.setBrightness(brightness_ * 255 / 100);
 }
 
-void Core2Display::clear() { M5.Display.fillScreen(TFT_BLACK); }
+void Core2Display::clear() {
+    BusLock lock;
+    M5.Display.fillScreen(TFT_BLACK);
+}
 
 static uint16_t toColour565(Colour c) { return M5.Display.color565(c.r, c.g, c.b); }
 
 void Core2Display::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, Colour colour) {
+    BusLock lock;
     M5.Display.fillRect(x, y, w, h, toColour565(colour));
 }
 
 void Core2Display::fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) {
+    BusLock lock;
     M5.Display.fillCircle(centreX, centreY, radius, toColour565(colour));
 }
 
 void Core2Display::fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                                 Colour colour) {
+    BusLock lock;
     M5.Display.fillTriangle(x0, y0, x1, y1, x2, y2, toColour565(colour));
 }
 
 void Core2Display::drawText(int16_t x, int16_t y, const std::string& text, Colour colour, uint8_t size) {
+    BusLock lock;
     M5.Display.setTextColor(toColour565(colour));  // no background, so text can sit on shapes
     M5.Display.setTextSize(size);
     M5.Display.drawString(text.c_str(), x, y);
 }
 
 int16_t Core2Display::textWidth(const std::string& text, uint8_t size) const {
+    BusLock lock;
     M5.Display.setTextSize(size);
     return static_cast<int16_t>(M5.Display.textWidth(text.c_str()));
 }
 
 int16_t Core2Display::textHeight(uint8_t size) const {
+    BusLock lock;
     M5.Display.setTextSize(size);
     return static_cast<int16_t>(M5.Display.fontHeight());
 }

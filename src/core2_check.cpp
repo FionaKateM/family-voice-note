@@ -17,18 +17,29 @@
 // empty line (or type END). The check writes it to the SD card as /setup.txt
 // and reads it from there, exactly as if it had been put on the card.
 //
+// Sound (ticket 2.2), using the three buttons:
+//   left    start recording, press again to stop. The recording is sent to the
+//           first admin on Telegram as a voice note.
+//   middle  play the recording back
+//   right   play the newest voice note sent to the bot (send one first)
+// After each, the serial port shows how hard the processor worked and how much
+// memory was free.
+//
 // Everything shown is also written to the USB serial port (pio device monitor).
 // Nothing secret is shown or logged: no token, no Wi-Fi password, no IDs.
 
 #include <M5Unified.h>
 
 #include <ctime>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "app/Version.h"
 #include "app/storage/Paths.h"
 #include "app/storage/Storage.h"
 #include "app/storage/TextRecord.h"
+#include "platform/core2/Core2Audio.h"
 #include "platform/core2/Core2Hardware.h"
 #include "telegram/TelegramClient.h"
 
@@ -46,7 +57,12 @@ fvb::Core2Leds leds;
 fvb::Core2Power power;
 fvb::Core2Input input;
 fvb::Core2SerialLogger logger;
+fvb::Core2Audio audio(logger);
 fvb::Storage storage(files, settings);
+std::unique_ptr<fvb::telegram::TelegramClient> telegram;
+
+constexpr const char* kRecordingPath = "/check/recording.mp3";
+constexpr const char* kVoicePath = "/check/voice.ogg";
 
 const fvb::Colour kWhite{255, 255, 255};
 const fvb::Colour kGrey{150, 150, 150};
@@ -54,10 +70,10 @@ const fvb::Colour kGood{60, 200, 60};
 const fvb::Colour kBad{240, 60, 60};
 const fvb::Colour kWaiting{240, 170, 0};
 
-enum Row { Model, SdCard, Memory, Setup, Wifi, Clock, Telegram, Battery, Touch, Buttons, kRowCount };
-const char* const kLabels[kRowCount] = {"Model",  "SD card", "Memory",  "Setup", "Wi-Fi",
-                                        "Clock",  "Telegram", "Battery", "Touch", "Buttons"};
-constexpr int16_t kRowHeight = 24;
+enum Row { Model, SdCard, Memory, Setup, Wifi, Clock, Telegram, Battery, Touch, Buttons, Sound, kRowCount };
+const char* const kLabels[kRowCount] = {"Model", "SD card",  "Memory",  "Setup", "Wi-Fi",  "Clock",
+                                        "Telegram", "Battery", "Touch", "Buttons", "Sound"};
+constexpr int16_t kRowHeight = 21;
 constexpr int16_t kValueX = 112;
 
 // About as many characters as fit beside the labels at text size 2.
@@ -257,12 +273,12 @@ void checkTelegram() {
         return;
     }
     showRow(Telegram, "asking...", kWaiting);
-    fvb::telegram::TelegramClient client(network, files, logger, storage.settings.botToken());
+    telegram.reset(new fvb::telegram::TelegramClient(network, files, logger, storage.settings.botToken()));
     fvb::telegram::BotInfo info;
-    if (client.getMe(info)) {
+    if (telegram->getMe(info)) {
         showRow(Telegram, "@" + info.username, kGood);
     } else {
-        logger.error("Telegram: " + client.lastError().description);
+        logger.error("Telegram: " + telegram->lastError().description);
         showRow(Telegram, "failed (see serial)", kBad);
     }
 }
@@ -309,15 +325,131 @@ const char* swipeName(fvb::SwipeDirection d) {
     return "?";
 }
 
+// ---- Sound ----
+
+bool wasPlaying = false;
+
+std::string kb(size_t bytes) { return fvb::text::thousands(bytes / 1024) + " KB"; }
+
+void logSoundStats(const char* what) {
+    const fvb::Core2Audio::Stats st = audio.stats();
+    std::string line = std::string(what) + ": ";
+    if (std::string(what) == "Playing") {
+        line += "decoding took " + std::to_string(st.decodeMsPerSecond) + " ms per second of sound, speaker ran dry " +
+                std::to_string(st.underruns) + " times";
+    } else {
+        line += "encoding took " + std::to_string(st.encodeMsPerSecond) + " ms per second of sound";
+    }
+    line += ". Free memory: " + kb(st.freeInternal) + " internal, " + kb(st.freePsram) + " PSRAM";
+    logger.info(line);
+}
+
+void toggleRecording() {
+    if (audio.isPlaying()) audio.stopPlayback();
+    if (!audio.isRecording()) {
+        files.makeDir("/check");
+        if (audio.startRecording(kRecordingPath)) {
+            showRow(Sound, "recording (left: stop)", kWaiting);
+            logSoundStats("Recording started");
+        } else {
+            showRow(Sound, "can't record (serial)", kBad);
+        }
+        return;
+    }
+    const uint32_t ms = audio.stopRecording();
+    leds.setAll(fvb::Colour{});
+    leds.show();
+    logSoundStats("Recording");
+    if (ms == 0) {
+        showRow(Sound, "recording failed", kBad);
+        return;
+    }
+    const std::string length = std::to_string(ms / 1000) + "." + std::to_string(ms % 1000 / 100) + "s";
+    logger.info("Recorded " + length + ", " + fvb::text::thousands(files.fileSize(kRecordingPath)) + " bytes");
+    const auto admins = storage.people.admins();
+    if (!telegram || admins.empty() || !network.isConnected()) {
+        showRow(Sound, "recorded " + length, kGood);
+        return;
+    }
+    showRow(Sound, "sending " + length, kWaiting);
+    const int seconds = static_cast<int>((ms + 500) / 1000);
+    if (telegram->sendVoiceFile(admins.front().telegramId, kRecordingPath, seconds < 1 ? 1 : seconds)) {
+        showRow(Sound, "sent " + length, kGood);
+    } else {
+        logger.error("Sending the recording: " + telegram->lastError().description);
+        showRow(Sound, "send failed (serial)", kBad);
+    }
+}
+
+void playRecording() {
+    if (audio.isRecording()) return;
+    if (!files.exists(kRecordingPath)) {
+        showRow(Sound, "record one first", kWaiting);
+        return;
+    }
+    if (audio.play(kRecordingPath)) showRow(Sound, "playing recording", kGood);
+    else showRow(Sound, "can't play (serial)", kBad);
+}
+
+void playNewestVoiceNote() {
+    if (audio.isRecording()) return;
+    if (!telegram || !network.isConnected()) {
+        showRow(Sound, "needs Telegram", kBad);
+        return;
+    }
+    showRow(Sound, "checking Telegram", kWaiting);
+    std::vector<fvb::telegram::Update> updates;
+    if (!telegram->getUpdates(updates, 0)) {
+        logger.error("Telegram: " + telegram->lastError().description);
+        showRow(Sound, "Telegram failed", kBad);
+        return;
+    }
+    std::string fileId;
+    for (const auto& u : updates) {
+        if (u.type == fvb::telegram::Update::Type::Message && u.message.kind == fvb::telegram::MessageKind::Voice) {
+            fileId = u.message.file.fileId;
+        }
+    }
+    if (fileId.empty()) {
+        // Nothing new: play the last one fetched, if there is one.
+        if (!files.exists(kVoicePath)) {
+            showRow(Sound, "send bot a voice note", kWaiting);
+            return;
+        }
+    } else {
+        showRow(Sound, "downloading", kWaiting);
+        files.makeDir("/check");
+        if (!telegram->downloadFile(fileId, kVoicePath)) {
+            logger.error("Downloading: " + telegram->lastError().description);
+            showRow(Sound, "download failed", kBad);
+            return;
+        }
+        logger.info("Downloaded a voice note, " + fvb::text::thousands(files.fileSize(kVoicePath)) + " bytes");
+    }
+    if (audio.play(kVoicePath)) showRow(Sound, "playing voice note", kGood);
+    else showRow(Sound, "can't play (serial)", kBad);
+}
+
+void showRecordingLevel() {
+    // How loud the mic is, as a bar of LEDs.
+    const uint8_t lit = static_cast<uint8_t>(audio.inputLevel() * leds.count() / 100);
+    for (uint8_t i = 0; i < leds.count(); ++i) {
+        leds.setPixel(i, i < lit ? fvb::Colour{0, 200, 0} : fvb::Colour{});
+    }
+    leds.show();
+}
+
 }  // namespace
 
 void setup() {
     auto config = M5.config();
     config.serial_baudrate = 0;  // started below, with room for a pasted setup.txt
     M5.begin(config);
+    fvb::core2UsePsramForTls();  // before any HTTPS
     Serial.setRxBufferSize(1024);
     Serial.begin(115200);
     leds.begin();
+    audio.begin();
     flashLeds(fvb::Colour{255, 255, 255});  // all ten should light white
 
     drawLabels();
@@ -337,6 +469,9 @@ void setup() {
 
     showRow(Touch, "tap or swipe", kGrey);
     showRow(Buttons, "press each one", kGrey);
+    showRow(Sound, "L rec  M play  R note", kGrey);
+    logger.info("Sound: left button records (press again to stop and send it to you), middle plays it back,");
+    logger.info("right plays the newest voice note sent to the bot.");
 }
 
 void loop() {
@@ -358,12 +493,15 @@ void loop() {
                 if (event.button == fvb::Button::Left) {
                     showRow(Buttons, "left (red)", kGood);
                     flashLeds(fvb::Colour{255, 0, 0});
+                    toggleRecording();
                 } else if (event.button == fvb::Button::Middle) {
                     showRow(Buttons, "middle (green)", kGood);
                     flashLeds(fvb::Colour{0, 255, 0});
+                    playRecording();
                 } else {
                     showRow(Buttons, "right (blue)", kGood);
                     flashLeds(fvb::Colour{0, 0, 255});
+                    playNewestVoiceNote();
                 }
                 break;
         }
@@ -385,8 +523,20 @@ void loop() {
             showRow(Battery, battery, level >= 0 && level < 20 ? kBad : kWhite);
         }
     }
-    // A press shows its colour for a second, then the LEDs go back to the chase.
-    if (now - ledsChangedMs >= 1000 && now - lastChaseMs >= 150) {
+    if (wasPlaying && !audio.isPlaying()) {
+        logSoundStats("Playing");
+        showRow(Sound, "finished playing", kGood);
+    }
+    wasPlaying = audio.isPlaying();
+
+    // While recording, the LEDs show how loud the mic is. Otherwise a press
+    // shows its colour for a second, then the LEDs go back to the chase.
+    if (audio.isRecording()) {
+        if (now - lastChaseMs >= 60) {
+            lastChaseMs = now;
+            showRecordingLevel();
+        }
+    } else if (now - ledsChangedMs >= 1000 && now - lastChaseMs >= 150) {
         lastChaseMs = now;
         chaseLeds();
     }

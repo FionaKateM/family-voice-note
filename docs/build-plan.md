@@ -42,9 +42,9 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **2.1 Bring-up.** M5Unified, screen, touch, buttons, LEDs, SD card and Wi-Fi all working. `/status` reports which Core2 hardware revision it is. Done as a hardware check build (`pio run -e core2-check -t upload`) that shows each part working on screen. `/status` gained a Device line, which shows on the device once Telegram runs there (ticket 2.3).
 
-**2.2 Audio test (do this before anything else in Stage 2).** Play a real Telegram voice note, then record an MP3 and send it, with the screen running at the same time. Report on sound quality, memory and processor load. This is a go/no-go point.
+**2.2 Audio test (do this before anything else in Stage 2).** Done 29 Nov: passed. Play a real Telegram voice note, then record an MP3 and send it, with the screen running at the same time. Report on sound quality, memory and processor load. This is a go/no-go point.
 
-**2.3 Move the Stage 1 code onto the device.** Task and core setup, and locking for the shared screen and SD card bus.
+**2.3 Move the Stage 1 code onto the device.** Done 29 Nov. Task and core setup, and locking for the shared screen and SD card bus.
 
 **2.4 Wi-Fi setup.** Remembering several networks, the setup hotspot with its password on screen, and the setup problem screens.
 
