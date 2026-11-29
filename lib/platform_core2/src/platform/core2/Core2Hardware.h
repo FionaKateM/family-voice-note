@@ -72,6 +72,7 @@ public:
     void fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) override;
     void fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2, Colour colour) override;
     void drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) override;
+    void fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t radius, Colour colour) override;
     void drawText(int16_t x, int16_t y, const std::string& text, Colour colour = Colour{255, 255, 255},
                   uint8_t size = 2) override;
     int16_t textWidth(const std::string& text, uint8_t size = 2) const override;

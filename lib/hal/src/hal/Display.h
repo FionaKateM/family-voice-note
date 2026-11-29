@@ -30,6 +30,20 @@ public:
     virtual void fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                               Colour colour) = 0;
 
+    // A rectangle with rounded corners, exactly w by h. A radius of half the
+    // height makes a pill. Smooth on displays that can; this default is made of
+    // rectangles and circles, sized so the corners never stick out.
+    virtual void fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t radius, Colour colour) {
+        const int16_t most = static_cast<int16_t>(((w < h ? w : h) - 1) / 2);
+        const int16_t r = radius < most ? radius : most;
+        fillRect(static_cast<int16_t>(x + r), y, static_cast<int16_t>(w - 2 * r), h, colour);
+        fillRect(x, static_cast<int16_t>(y + r), w, static_cast<int16_t>(h - 2 * r), colour);
+        fillCircle(static_cast<int16_t>(x + r), static_cast<int16_t>(y + r), r, colour);
+        fillCircle(static_cast<int16_t>(x + w - 1 - r), static_cast<int16_t>(y + r), r, colour);
+        fillCircle(static_cast<int16_t>(x + r), static_cast<int16_t>(y + h - 1 - r), r, colour);
+        fillCircle(static_cast<int16_t>(x + w - 1 - r), static_cast<int16_t>(y + h - 1 - r), r, colour);
+    }
+
     // A straight line `thickness` pixels wide. Displays that can draw smooth
     // (anti-aliased) lines do; this default makes it from two triangles.
     virtual void drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) {

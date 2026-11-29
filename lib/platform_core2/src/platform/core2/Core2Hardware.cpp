@@ -143,6 +143,12 @@ void Core2Display::fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, 
     gfx.drawSmoothLine(x2, y2, x0, y0, c);
 }
 
+void Core2Display::fillRoundRect(int16_t x, int16_t y, int16_t w, int16_t h, int16_t radius, Colour colour) {
+    BusLock lock;
+    const int16_t most = static_cast<int16_t>((w < h ? w : h) / 2);
+    target(canvas_).fillSmoothRoundRect(x, y, w, h, radius < most ? radius : most, toColour565(colour));
+}
+
 void Core2Display::drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) {
     BusLock lock;
     target(canvas_).drawWideLine(static_cast<int32_t>(std::lround(x0)), static_cast<int32_t>(std::lround(y0)),

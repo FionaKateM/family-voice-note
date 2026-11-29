@@ -360,17 +360,9 @@ void Screens::drawContactInfo(const ContactView& view) {
     const int16_t left = 14, top = 16, w = kWidth - 28, h = kHeight - 32, r = 12;
 
     // A rounded panel with a light edge, over the conversation.
-    auto rounded = [&](int16_t x, int16_t y, int16_t ww, int16_t hh, int16_t rr, Colour c) {
-        d.fillRect(static_cast<int16_t>(x + rr), y, static_cast<int16_t>(ww - 2 * rr), hh, c);
-        d.fillRect(x, static_cast<int16_t>(y + rr), ww, static_cast<int16_t>(hh - 2 * rr), c);
-        d.fillCircle(static_cast<int16_t>(x + rr), static_cast<int16_t>(y + rr), rr, c);
-        d.fillCircle(static_cast<int16_t>(x + ww - rr - 1), static_cast<int16_t>(y + rr), rr, c);
-        d.fillCircle(static_cast<int16_t>(x + rr), static_cast<int16_t>(y + hh - rr - 1), rr, c);
-        d.fillCircle(static_cast<int16_t>(x + ww - rr - 1), static_cast<int16_t>(y + hh - rr - 1), rr, c);
-    };
-    rounded(left, top, w, h, r, kGrey);
-    rounded(static_cast<int16_t>(left + 2), static_cast<int16_t>(top + 2), static_cast<int16_t>(w - 4),
-            static_cast<int16_t>(h - 4), static_cast<int16_t>(r - 2), kBackground);
+    d.fillRoundRect(left, top, w, h, r, kGrey);
+    d.fillRoundRect(static_cast<int16_t>(left + 2), static_cast<int16_t>(top + 2), static_cast<int16_t>(w - 4),
+                    static_cast<int16_t>(h - 4), static_cast<int16_t>(r - 2), kBackground);
 
     // Photo, name and where they are.
     drawPhoto(view.contact, 54, 56, 26, view.asleep);
@@ -456,10 +448,8 @@ void Screens::drawBubble(const StoredMessage& m, int16_t top) {
     const Colour fill = received ? (playingThis ? Colour{105, 118, 160} : Colour{72, 82, 118})
                                  : (playingThis ? Colour{90, 160, 255} : kBlue);
 
-    // A pill: a rectangle with round ends.
-    d.fillRect(static_cast<int16_t>(x + r), top, static_cast<int16_t>(w - 2 * r), h, fill);
-    d.fillCircle(static_cast<int16_t>(x + r), cy, r, fill);
-    d.fillCircle(static_cast<int16_t>(x + w - r), cy, r, fill);
+    // A pill: one rounded rectangle, so the round ends are exactly as tall as the middle.
+    d.fillRoundRect(x, top, w, h, r, fill);
 
     // Play (or stop) in a white circle at the start.
     const int16_t px = static_cast<int16_t>(x + r);
