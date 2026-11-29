@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "app/Names.h"
 #include "app/storage/Paths.h"
 #include "app/time/TimeChecks.h"
 #include "app/time/TimeZones.h"
@@ -52,7 +53,7 @@ void Messaging::onMessage(Context& ctx, const Message& message) {
     if (!isContact) {
         // Admins who aren't contacts can't send the child anything.
         if (message.kind == MessageKind::Voice) {
-            ctx.reply("Only " + childName() + "'s contacts can send voice notes to the box.");
+            ctx.reply("Only " + possessive(childName()) + " contacts can send voice notes to the box.");
         } else {
             ctx.reply("Send /help to see what I can do.");
         }
@@ -76,7 +77,7 @@ void Messaging::queueDownload(Context& ctx, const Message& message, const Contac
     if (message.file.fileSize > TelegramClient::kMaxDownloadBytes) {
         // Telegram won't hand bots anything this big. Only happens with very long voice notes.
         log_.warning("A voice note was too big to download");
-        ctx.reply("That voice note is too long for " + childName() + "'s box. Could you send a shorter one?");
+        ctx.reply("That voice note is too long for " + possessive(childName()) + " box. Could you send a shorter one?");
         return;
     }
 
@@ -97,7 +98,7 @@ void Messaging::queueDownload(Context& ctx, const Message& message, const Contac
     job.durationMs = static_cast<uint32_t>(std::max(0, message.file.durationSeconds)) * 1000;
     if (storage_.jobs.add(job) == 0) {
         log_.error("Couldn't save a voice note to download (is the SD card full or missing?)");
-        ctx.reply("Sorry, " + childName() + "'s box couldn't save that. Please try again later.");
+        ctx.reply("Sorry, " + possessive(childName()) + " box couldn't save that. Please try again later.");
         return;
     }
     log_.info("Voice note from contact " + std::to_string(contact.number) + " queued to download");
@@ -257,7 +258,7 @@ void Messaging::finishSend(Task& task) {
         // Usually means they've blocked the bot or deleted the chat. Keep trying
         // now and then, in case they start it again, and tell the admins once.
         if (!entry.adminsTold && known) {
-            tellAdmins(childName() + "'s voice note to " + contact.name +
+            tellAdmins(possessive(childName()) + " voice note to " + contact.name +
                        " couldn't be sent. Telegram says they can't be reached, which usually means they've "
                        "blocked or stopped the bot. The box will keep trying every hour. Ask " +
                        contact.name + " to open the chat with the bot and press Start.");
@@ -341,7 +342,7 @@ void Messaging::finishDownload(Task& task) {
         log_.error("Gave up downloading a voice note");
         storage_.jobs.remove(job.sequence);
         queueNotice(contact.telegramId,
-                    "Sorry, your voice note didn't reach " + childName() + "'s box. Please send it again.");
+                    "Sorry, your voice note didn't reach " + possessive(childName()) + " box. Please send it again.");
         return;
     }
     storage_.jobs.recordFailure(job.sequence, retryAt(attempts, e));

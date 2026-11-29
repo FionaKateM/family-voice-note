@@ -171,6 +171,7 @@
 ### Talking to the bot
 
 - The bot only talks in one-to-one chats. Group chats and messages from other bots are ignored.
+- **Possessive names:** wherever a name is made possessive, on the box or in bot messages (the child's name or a contact's), a name ending in s or S gets just an apostrophe: "Dennis' voice box", not "Dennis's". Other names get 's as usual: "Granny's". The rule is in one helper (`possessive` in `lib/app/src/app/Names.h`), and everything uses it. Examples in this document are written "[Child]'s" for short. (Ticket 2.11.)
 - Anyone not on a list gets no reply at all, whatever they send, unless they open a valid invite link. Once they have, they're answered only within their setup conversation until it finishes. The exceptions, all for people who have opened one of the box's own invite links:
   - Someone who stopped their setup with `/cancel` is told to tap their link again, until it runs out.
   - Someone whose setup was forgotten after 7 days is told, once, to ask for a new link. After that they're ignored like anyone else.

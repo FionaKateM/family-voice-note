@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include "app/Names.h"
 #include "app/storage/TextRecord.h"
 #include "app/time/PosixTimeZone.h"
 #include "app/time/TimeChecks.h"
@@ -90,7 +91,7 @@ void Housekeeping::checkStorage() {
     const bool alerted = store_.getInt(kStorageAlertKey, 0) != 0;
     if (!alerted && percent >= kStorageAlertPercent) {
         const uint64_t mb = 1000 * 1000;
-        std::string text = childName() + "'s box is " + std::to_string(percent) + "% full (" +
+        std::string text = possessive(childName()) + " box is " + std::to_string(percent) + "% full (" +
                            text::thousands((used + mb / 2) / mb) + " MB of " + text::thousands(total / mb) +
                            " MB). ";
         const uint32_t keepDays = storage_.settings.keepDays();
@@ -165,7 +166,7 @@ std::string Housekeeping::formatMoment(int64_t unixTime, bool withDate) const {
 std::string Housekeeping::offlineText(int64_t from, int64_t to) const {
     // Day names alone are only clear within a week.
     const bool withDate = to - from > 6 * kDaySeconds;
-    return childName() + "'s box was offline from " + formatMoment(from, withDate) + " to " +
+    return possessive(childName()) + " box was offline from " + formatMoment(from, withDate) + " to " +
            formatMoment(to, withDate) + ". Voice notes sent before " +
            formatMoment(to - kOfflineAlertSeconds, withDate) +
            " may not have arrived. Ask family to resend if needed.";
@@ -202,7 +203,7 @@ void Housekeeping::checkBattery() {
         if (reached != 0 && (alerted == 0 || reached < alerted)) {
             alerted = reached;
             pendingBatteryAlert_ = reached;
-            std::string text = childName() + "'s box battery is at " + std::to_string(percent) + "%. ";
+            std::string text = possessive(childName()) + " box battery is at " + std::to_string(percent) + "%. ";
             text += reached <= kBatteryLevels[2] ? "It will switch off soon unless it's charged."
                                                  : "Please charge it soon.";
             tellAdmins(text);

@@ -2,6 +2,7 @@
 
 #include <cctype>
 
+#include "app/Names.h"
 #include "app/storage/TextRecord.h"
 
 namespace fvb {
@@ -30,7 +31,7 @@ bool parse(const std::string& typed, CopyMode& out) {
 }
 
 std::string question(const std::string& child) {
-    return "Which of " + child + "'s voice notes would you like a copy of?\n\nSent only: the ones " + child +
+    return "Which of " + possessive(child) + " voice notes would you like a copy of?\n\nSent only: the ones " + child +
            " sends.\nReceived only: the ones " + child + " receives.\nAll: both.\nOff: none.\n\n"
            "Each admin chooses their own, and you can change it any time with /copies. You never get a copy of a "
            "voice note between " + child + " and you.";
@@ -38,10 +39,10 @@ std::string question(const std::string& child) {
 
 std::string confirmation(const std::string& child, CopyMode mode) {
     switch (mode) {
-        case CopyMode::Off: return "You won't get copies of " + child + "'s voice notes.";
+        case CopyMode::Off: return "You won't get copies of " + possessive(child) + " voice notes.";
         case CopyMode::SentOnly: return "You'll now get a copy of each voice note " + child + " sends.";
         case CopyMode::ReceivedOnly: return "You'll now get a copy of each voice note " + child + " receives.";
-        case CopyMode::All: return "You'll now get a copy of all of " + child + "'s voice notes.";
+        case CopyMode::All: return "You'll now get a copy of all of " + possessive(child) + " voice notes.";
         case CopyMode::NotChosen: break;
     }
     return "";

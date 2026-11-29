@@ -4,6 +4,7 @@
 #include <set>
 #include <vector>
 
+#include "app/Names.h"
 #include "app/bot/Pickers.h"
 #include "app/settings/Copies.h"
 #include "app/storage/Paths.h"
@@ -74,7 +75,7 @@ public:
             state.set("ss", std::to_string(Contact::kDefaultSleepStart));
             state.set("se", std::to_string(Contact::kDefaultSleepEnd));
             if (isSelf(state)) {
-                ctx.reply("Let's add you to " + child() + "'s box, so " + child() +
+                ctx.reply("Let's add you to " + possessive(child()) + " box, so " + child() +
                           " can send you voice notes. It takes about a minute.");
             } else {
                 ctx.reply("Hello! You've been invited to send voice notes to " + child() +
@@ -220,14 +221,14 @@ private:
             return Outcome::Continue;
         }
         if (characterCount(name) > kMaxNameLength) {
-            ctx.reply("That's a bit long for " + child() + "'s screen. Please keep it to " +
+            ctx.reply("That's a bit long for " + possessive(child()) + " screen. Please keep it to " +
                       std::to_string(kMaxNameLength) + " letters or fewer, for example Granny or Uncle Sam.");
             return Outcome::Continue;
         }
         // Two contacts with the same name would be confusing on the box.
         for (const auto& c : flows_.storage_.people.contacts()) {
             if (c.telegramId != ctx.sender().userId && lower(c.name) == lower(name)) {
-                ctx.reply("Someone on " + child() + "'s box is already called " + c.name +
+                ctx.reply("Someone on " + possessive(child()) + " box is already called " + c.name +
                           ". Please choose a different name.");
                 return Outcome::Continue;
             }
@@ -266,8 +267,8 @@ private:
     void askSleep(Context& ctx, ConversationState& state) {
         state.step = "sleep";
         InlineKeyboard keyboard = {{ctx.button("Keep these", "sleep:keep"), ctx.button("Change", "sleep:change")}};
-        ctx.reply("Your sleep hours are " + currentSleep(state) + ", in your own time. " + child() +
-                      "'s box shows you as asleep then. " + child() + " can still send you voice notes.",
+        ctx.reply("Your sleep hours are " + currentSleep(state) + ", in your own time. " + possessive(child()) +
+                      " box shows you as asleep then. " + child() + " can still send you voice notes.",
                   &keyboard);
     }
 
@@ -284,7 +285,7 @@ private:
         }
         InlineKeyboard keyboard;
         // The child can't read, so the photo is how they tell people apart.
-        std::string question = "Now a photo of you for " + child() + "'s box, so " + child() +
+        std::string question = "Now a photo of you for " + possessive(child()) + " box, so " + child() +
                                " can see who they're talking to. ";
         if (hasProfile) {
             state.set("profile", profile.fileId);
@@ -330,7 +331,7 @@ private:
 
     std::string noticeText() const {
         // The same whatever admins have chosen for their copies.
-        return child() + "'s parents can hear voice notes to and from you.";
+        return possessive(child()) + " parents can hear voice notes to and from you.";
     }
 
     void askNotice(Context& ctx, ConversationState& state) {
@@ -389,8 +390,8 @@ private:
                 break;
             case ChangeResult::Waiting:
                 showMenu(ctx, state,
-                         "Thanks. " + child() + "'s parents need to approve your new " + step +
-                             " before it shows on " + child() + "'s box. I'll let you know when they have. "
+                         "Thanks. " + possessive(child()) + " parents need to approve your new " + step +
+                             " before it shows on " + possessive(child()) + " box. I'll let you know when they have. "
                              "Anything else?");
                 break;
             case ChangeResult::Failed:
@@ -533,10 +534,10 @@ private:
 
     std::string intro() const {
         const std::string child = flows_.childName();
-        return "Hello! You've been invited to be an admin of " + child +
-               "'s voice box. Admins can invite and approve family members, change the box's settings, "
+        return "Hello! You've been invited to be an admin of " + possessive(child) +
+               " voice box. Admins can invite and approve family members, change the box's settings, "
                "install updates, get alerts about the box, such as low battery, and choose to get copies of " +
-               child + "'s voice notes.";
+               possessive(child) + " voice notes.";
     }
 
     InviteFlows& flows_;
@@ -608,7 +609,7 @@ void InviteFlows::makeInvite(Context& ctx, InviteRole role) {
     const std::string child = childName();
     const People& people = storage_.people;
     if (role == InviteRole::Contact && people.contacts().size() >= People::kMaxContacts) {
-        ctx.reply(child + "'s box already has " + std::to_string(People::kMaxContacts) +
+        ctx.reply(possessive(child) + " box already has " + std::to_string(People::kMaxContacts) +
                   " contacts, which is the most it can hold. Remove one before inviting someone new.");
         return;
     }
@@ -646,7 +647,7 @@ void InviteFlows::makeInvite(Context& ctx, InviteRole role) {
             break;
         case InviteRole::Admin:
             who = "a new admin";
-            forwarded = "You're invited to help look after " + child + "'s voice box. Tap this link to set up:\n" + link;
+            forwarded = "You're invited to help look after " + possessive(child) + " voice box. Tap this link to set up:\n" + link;
             break;
     }
     ctx.reply("Here's an invite for " + who +
@@ -657,7 +658,7 @@ void InviteFlows::makeInvite(Context& ctx, InviteRole role) {
 
 bool InviteFlows::contactsFull(Context& ctx) {
     if (storage_.people.contacts().size() < People::kMaxContacts) return false;
-    ctx.reply(childName() + "'s box already has " + std::to_string(People::kMaxContacts) +
+    ctx.reply(possessive(childName()) + " box already has " + std::to_string(People::kMaxContacts) +
               " contacts, which is the most it can hold. Remove one before adding someone new.");
     return true;
 }
@@ -684,7 +685,7 @@ void InviteFlows::onAddContactButton(Context& ctx, const std::string& data) {
         return;
     }
     if (ctx.sender().roles.isContact()) {
-        ctx.editButtonMessage("You're already a contact on " + childName() + "'s box. Send /me to change your details.");
+        ctx.editButtonMessage("You're already a contact on " + possessive(childName()) + " box. Send /me to change your details.");
         return;
     }
     if (contactsFull(ctx)) return;
@@ -706,11 +707,11 @@ bool InviteFlows::onStartLink(Context& ctx, const std::string& code) {
     const std::string child = childName();
 
     if (invite.userId != 0 && invite.userId != userId) {
-        ctx.reply("This invite link has already been used. Ask " + child + "'s parents for a new one.");
+        ctx.reply("This invite link has already been used. Ask " + possessive(child) + " parents for a new one.");
         return true;
     }
     if (InviteStore::isExpired(invite, now)) {
-        ctx.reply("This invite link has run out. Ask " + child + "'s parents for a new one.");
+        ctx.reply("This invite link has run out. Ask " + possessive(child) + " parents for a new one.");
         if (invite.userId == userId) invites_.remove(code);
         return true;
     }
@@ -720,7 +721,7 @@ bool InviteFlows::onStartLink(Context& ctx, const std::string& code) {
         (invite.role == InviteRole::Admin && roles.isAdmin())) {
         // Left unused, so it can still go to whoever it was meant for.
         ctx.reply(std::string("You're already ") + (invite.role == InviteRole::Admin ? "an " : "a ") +
-                  toString(invite.role) + " on " + child + "'s box, so this link isn't for you.");
+                  toString(invite.role) + " on " + possessive(child) + " box, so this link isn't for you.");
         return true;
     }
 
@@ -743,8 +744,8 @@ bool InviteFlows::onStranger(Context& ctx) {
 
     PendingApproval request;
     if (pending_.findByUser(userId, request)) {
-        ctx.reply("Thanks, you're all set up. " + child +
-                  "'s parents just need to approve you. I'll message you as soon as they have.");
+        ctx.reply("Thanks, you're all set up. " + possessive(child) +
+                  " parents just need to approve you. I'll message you as soon as they have.");
         return true;
     }
 
@@ -763,12 +764,12 @@ bool InviteFlows::onStranger(Context& ctx) {
     }
 
     if (invite.timedOutAt > 0) {
-        ctx.reply("You didn't finish setting up, so I stopped after a week with no reply. Ask " + child +
-                  "'s parents for a new invite link to start again.");
+        ctx.reply("You didn't finish setting up, so I stopped after a week with no reply. Ask " + possessive(child) +
+                  " parents for a new invite link to start again.");
         invites_.remove(invite.code);
     } else if (InviteStore::isExpired(invite, now)) {
-        ctx.reply("You didn't finish setting up, and your invite link has run out. Ask " + child +
-                  "'s parents for a new one.");
+        ctx.reply("You didn't finish setting up, and your invite link has run out. Ask " + possessive(child) +
+                  " parents for a new one.");
         invites_.remove(invite.code);
     } else {
         ctx.reply("To start setting up again, tap your invite link.");

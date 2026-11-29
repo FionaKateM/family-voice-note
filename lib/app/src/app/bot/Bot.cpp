@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "app/Names.h"
 #include "app/storage/TextRecord.h"
 
 namespace fvb {
@@ -102,7 +103,7 @@ ConversationType* Bot::typeNamed(const std::string& name) const {
 
 void Bot::addBuiltInCommands() {
     addCommand("start", Roles::kAnyKnown, "", [this](Context& ctx, const std::string&) {
-        ctx.reply("Hello! This is " + storage_.settings.childName() + "'s voice box.\n\n" +
+        ctx.reply("Hello! This is " + possessive(storage_.settings.childName()) + " voice box.\n\n" +
                   helpText(ctx.sender().roles));
     });
     addCommand("help", Roles::kAnyKnown, "show this list",

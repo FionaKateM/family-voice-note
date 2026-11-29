@@ -73,6 +73,8 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **Admins get copies (no monitors).** Decided 29 Nov 2026, on branch `admins-get-copies`. There's no separate monitor role any more: `/addmonitor`, monitor invites and the monitors list are gone. Each admin chooses their own copies (off, sent only, received only or all) with "My copies" in `/settings` or `/copies`. There's no default: new admins choose during invite setup, after Join, and admins who didn't go through setup (the first admin, and existing admins) are asked once in Telegram when the box connects. They get no copies until they choose. An admin who is the contact in a conversation doesn't get a copy. Monitors saved by older versions who weren't admins are dropped, and the old box-wide setting is deleted. The contact setup notice now always says "[Child]'s parents can hear voice notes to and from you." Admin invites now get the 6-day reminder and run out after 7 days, like contacts. (This changes what tickets 1.2, 1.4, 1.5 and 1.7 above describe.)
 
+**2.11 Possessive names.** Decided 29 Nov 2026, built on branch `possessive-names` (requirements section 9). Wherever a name is made possessive, on the box or in bot messages (the child's name or a contact's), a name ending in s or S gets just an apostrophe: "Dennis' voice box", not "Dennis's". One helper, `possessive` in `lib/app/src/app/Names.h`, used everywhere: the starting and holding screens, and every bot message that made a name possessive.
+
 ## Stage 3: Three devices
 
 Goal: all three devices installed and working, set up by someone who isn't technical.

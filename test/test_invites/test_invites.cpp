@@ -1682,6 +1682,28 @@ void test_pending_store_changes_and_old_lines() {
     TEST_ASSERT_EQUAL(1, out.adminMessages.size());
 }
 
+// ---------------------------------------------------------------------------
+// Possessive names (ticket 2.11)
+
+void test_names_ending_in_s_in_invite_and_approval_messages() {
+    storage->settings.setChildName("Dennis");
+    // The child's name: the notice at the end of contact setup.
+    setUpAsGranny(makeInvite());
+    TEST_ASSERT_EQUAL_STRING("Dennis' parents can hear voice notes to and from you.", lastReply(kGranny).c_str());
+    tap(kGranny, "I understand");
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Dennis' parents now need to approve you"));
+
+    // A contact's name: a name change from "Uncle" to "Uncle Gus", then Gus
+    // changes again. The admins' messages use their current name.
+    changeName("Uncle Gus");
+    answer(kAdmin, waiting(PendingApproval::Kind::Name), true);
+    TEST_ASSERT_EQUAL_STRING("Dennis' parents have approved your new name.", lastReply(kContact).c_str());
+    changeName("Gus");
+    answer(kAdmin, waiting(PendingApproval::Kind::Name), false);
+    TEST_ASSERT_EQUAL_STRING("Uncle Gus' new name (Gus) was turned down by you.", edits()[0].second.c_str());
+    for (const auto& e : edits()) TEST_ASSERT_FALSE(contains(e.second, "'s"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_admin_gets_an_invite_link_to_forward);
@@ -1759,5 +1781,6 @@ int main() {
     RUN_TEST(test_admin_requests_are_reminded_and_run_out);
     RUN_TEST(test_stray_pending_photos_are_deleted);
     RUN_TEST(test_pending_store_changes_and_old_lines);
+    RUN_TEST(test_names_ending_in_s_in_invite_and_approval_messages);
     return UNITY_END();
 }

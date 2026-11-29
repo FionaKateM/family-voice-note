@@ -8,6 +8,7 @@
 #include <set>
 
 #include "app/bot/Pickers.h"
+#include "app/Names.h"
 #include "app/invites/InviteFlows.h"
 #include "app/settings/Copies.h"
 #include "app/storage/Paths.h"
@@ -124,7 +125,7 @@ std::string InviteFlows::askText(const PendingApproval& request) const {
             return text;
         }
         case InviteRole::Admin:
-            return who + " wants to be an admin of " + child + "'s box. Approve?";
+            return who + " wants to be an admin of " + possessive(child) + " box. Approve?";
     }
     return who + ". Approve?";
 }
@@ -141,7 +142,7 @@ void InviteFlows::askAdmins(Context& ctx, PendingApproval& request, const std::s
     if (request.kind == Kind::Photo && storage_.hasContactPhoto(request.contactNumber)) {
         // The old photo first, then the new one with the question and buttons.
         photoToAdmins(ctx, paths::contactPhoto(request.contactNumber),
-                      intro + "Before: " + labelFor(request, storage_.people) + "'s photo now.", nullptr, 0, false);
+                      intro + "Before: " + possessive(labelFor(request, storage_.people)) + " photo now.", nullptr, 0, false);
         text = askText(request);
     }
 
@@ -199,8 +200,8 @@ bool InviteFlows::submit(Context& ctx, PendingApproval request, const std::strin
 
     const std::string child = childName();
     const std::string who = labelFor(request, storage_.people);
-    ctx.reply("Thanks" + (request.role == InviteRole::Contact ? ", " + who : std::string()) + "! " + child +
-              "'s parents now need to approve you. I'll message you as soon as they have.");
+    ctx.reply("Thanks" + (request.role == InviteRole::Contact ? ", " + who : std::string()) + "! " + possessive(child) +
+              " parents now need to approve you. I'll message you as soon as they have.");
 
     askAdmins(ctx, request);
     pending_.save(request);
@@ -216,7 +217,7 @@ bool InviteFlows::addSelf(Context& ctx, Contact contact, const std::string& phot
         return true;
     }
     if (people.isContact(contact.telegramId)) {
-        ctx.reply("You're already a contact on " + child + "'s box. Send /me to change your details.");
+        ctx.reply("You're already a contact on " + possessive(child) + " box. Send /me to change your details.");
         return true;
     }
     if (contactsFull(ctx)) return true;
@@ -232,9 +233,9 @@ bool InviteFlows::addSelf(Context& ctx, Contact contact, const std::string& phot
         ctx.log().warning("Couldn't download an admin's photo");
         ctx.reply("I couldn't download your photo. You can send it again with /me.");
     }
-    ctx.reply("You're on " + child + "'s box now, as " + contact.name + ". " + child +
+    ctx.reply("You're on " + possessive(child) + " box now, as " + contact.name + ". " + child +
               " can send you voice notes any time.\n\nTo change your name, time zone, sleep hours or photo, send /me.");
-    tellOtherAdmins(ctx, firstNameOf(ctx.sender()) + " added themselves to " + child + "'s box as " + contact.name + ".",
+    tellOtherAdmins(ctx, firstNameOf(ctx.sender()) + " added themselves to " + possessive(child) + " box as " + contact.name + ".",
                     photo);
     ctx.log().info("An admin added themselves as contact " + std::to_string(number));
     return true;
@@ -266,7 +267,7 @@ void InviteFlows::decideJoin(Context& ctx, PendingApproval& request, bool yes) {
                 if (added && !(request.hasPhoto && storage_.files().renameFile(paths::pendingPhoto(request.id),
                                                                               paths::contactPhoto(number)))) {
                     ctx.log().warning("A new contact was approved without a photo");
-                    ctx.reply("I couldn't get " + who + "'s photo. They can send it again with /me.");
+                    ctx.reply("I couldn't get " + possessive(who) + " photo. They can send it again with /me.");
                 }
                 welcome = "You're all set. Send " + child +
                           " a voice note any time.\n\nTo change your name, time zone, sleep hours or photo, send /me.";
@@ -278,11 +279,11 @@ void InviteFlows::decideJoin(Context& ctx, PendingApproval& request, bool yes) {
                     return;
                 }
                 added = people.addAdmin(Person{request.userId, request.details.name, request.copies});
-                welcome = "You're now an admin of " + child + "'s box. Send /help to see what you can do.";
+                welcome = "You're now an admin of " + possessive(child) + " box. Send /help to see what you can do.";
                 // A request from before admins chose during setup has no
                 // choice: they're asked separately (AdminSettings).
                 if (request.copies != CopyMode::NotChosen) {
-                    welcome += "\n\nCopies of " + child + "'s voice notes: " + copies::label(request.copies) +
+                    welcome += "\n\nCopies of " + possessive(child) + " voice notes: " + copies::label(request.copies) +
                                ". To change it, send /copies.";
                 }
                 break;
@@ -294,7 +295,7 @@ void InviteFlows::decideJoin(Context& ctx, PendingApproval& request, bool yes) {
         if (!ctx.telegram().sendMessage(request.userId, welcome)) {
             ctx.log().warning("Couldn't tell someone they'd been approved");
         }
-    } else if (!ctx.telegram().sendMessage(request.userId, "Sorry, " + child + "'s parents didn't approve this.")) {
+    } else if (!ctx.telegram().sendMessage(request.userId, "Sorry, " + possessive(child) + " parents didn't approve this.")) {
         ctx.log().warning("Couldn't tell someone they weren't approved");
     }
 
@@ -332,7 +333,7 @@ InviteFlows::ChangeResult InviteFlows::changeName(Context& ctx, const Contact& c
         c.name = name;
         if (!storage_.people.updateContact(c)) return ChangeResult::Failed;
         if (hasWaiting) forget(waiting);
-        tellOtherAdmins(ctx, firstNameOf(ctx.sender()) + " changed their name on " + childName() + "'s box from " +
+        tellOtherAdmins(ctx, firstNameOf(ctx.sender()) + " changed their name on " + possessive(childName()) + " box from " +
                                  contact.name + " to " + name + ".");
         ctx.log().info("Admin contact " + std::to_string(contact.number) + " changed their name");
         return ChangeResult::Saved;
@@ -352,7 +353,7 @@ InviteFlows::ChangeResult InviteFlows::changePhoto(Context& ctx, const Contact& 
         }
         PendingApproval waiting;
         if (pending_.findChange(contact.telegramId, Kind::Photo, waiting)) forget(waiting);
-        tellOtherAdmins(ctx, firstNameOf(ctx.sender()) + " changed their photo on " + childName() + "'s box.", path);
+        tellOtherAdmins(ctx, firstNameOf(ctx.sender()) + " changed their photo on " + possessive(childName()) + " box.", path);
         ctx.log().info("Admin contact " + std::to_string(contact.number) + " changed their photo");
         return ChangeResult::Saved;
     }
@@ -405,7 +406,7 @@ void InviteFlows::decideChange(Context& ctx, PendingApproval& request, bool yes)
     People& people = storage_.people;
     Contact c;
     if (!people.findContact(request.contactNumber, c) || c.telegramId != request.userId) {
-        closeAdminMessages(ctx, request, "This contact is no longer on " + child + "'s box.");
+        closeAdminMessages(ctx, request, "This contact is no longer on " + possessive(child) + " box.");
         forget(request);
         ctx.popup("They're no longer on the box.");
         return;
@@ -431,10 +432,10 @@ void InviteFlows::decideChange(Context& ctx, PendingApproval& request, bool yes)
             ctx.popup("Sorry, I couldn't save that. Try again in a minute.");
             return;
         }
-        const std::string text = child + "'s parents have approved your new " +
+        const std::string text = possessive(child) + " parents have approved your new " +
                                  (request.kind == Kind::Name ? "name" : "photo") + ".";
         if (!ctx.telegram().sendMessage(request.userId, text)) ctx.log().warning("Couldn't tell a contact their change was approved");
-    } else if (!ctx.telegram().sendMessage(request.userId, child + "'s parents didn't approve your change.")) {
+    } else if (!ctx.telegram().sendMessage(request.userId, possessive(child) + " parents didn't approve your change.")) {
         ctx.log().warning("Couldn't tell a contact their change wasn't approved");
     }
 
@@ -442,7 +443,7 @@ void InviteFlows::decideChange(Context& ctx, PendingApproval& request, bool yes)
     forget(request);
     ctx.log().info(std::string(yes ? "Approved" : "Turned down") + " contact " + std::to_string(c.number) + "'s new " +
                    (request.kind == Kind::Name ? "name" : "photo"));
-    const std::string outcome = who + "'s " + what + (yes ? " was approved by " : " was turned down by ");
+    const std::string outcome = possessive(who) + " " + what + (yes ? " was approved by " : " was turned down by ");
     closeAdminMessages(ctx, request, outcome + firstNameOf(ctx.sender()) + ".", ctx.sender().userId, outcome + "you.");
     ctx.popup(yes ? "Approved" : "Turned down");
 }
@@ -487,16 +488,16 @@ void InviteFlows::expire(Context& ctx, const PendingApproval& request) {
     const std::string who = labelFor(request, storage_.people);
     std::string forAdmins, forThem;
     if (request.isChange()) {
-        forAdmins = "Nobody answered within 7 days, so " + who + "'s " + whatChanged(request) +
+        forAdmins = "Nobody answered within 7 days, so " + possessive(who) + " " + whatChanged(request) +
                     " wasn't used. They've been told they can try again.";
-        forThem = child + "'s parents didn't approve your new " + (request.kind == Kind::Name ? "name" : "photo") +
+        forThem = possessive(child) + " parents didn't approve your new " + (request.kind == Kind::Name ? "name" : "photo") +
                   ", so it hasn't changed. You can try again with /me.";
     } else {
-        forAdmins = "Nobody answered within 7 days, so " + who +
-                    "'s request ran out. They've been told to ask for a new invite link.";
-        const std::string wanted = request.role == InviteRole::Admin ? "help look after " + child + "'s box"
+        forAdmins = "Nobody answered within 7 days, so " + possessive(who) +
+                    " request ran out. They've been told to ask for a new invite link.";
+        const std::string wanted = request.role == InviteRole::Admin ? "help look after " + possessive(child) + " box"
                                                                      : "send voice notes to " + child;
-        forThem = child + "'s parents didn't approve or turn down your request within a week, so it has run out. "
+        forThem = possessive(child) + " parents didn't approve or turn down your request within a week, so it has run out. "
                   "If you'd still like to " + wanted + ", ask the family for a new invite link.";
     }
     closeAdminMessages(ctx, request, forAdmins);
