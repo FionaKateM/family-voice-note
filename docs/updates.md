@@ -67,7 +67,7 @@ FVB_TEST_VERSION=0.1.0.3 FVB_TEST_FAULT=FVB_TEST_BREAK_CRASH pio run -e core2-up
 - `FVB_TEST_BREAK_CRASH_EARLY`: crashes before its start-up checks. Only the bootloader can catch it; should go back after 1 start.
 - `FVB_TEST_BREAK_NO_TELEGRAM`: runs, but never connects to Telegram. Should go back after 5 minutes with Wi-Fi.
 
-Any of these flags in another build stops it compiling. To run a test: install a good test version over USB, put the next version's `firmware.json` and `firmware.bin` (from `scripts/make-release.sh ... --version`) on the `update-test` pre-release, and type `update`. Ask Fiona before creating or changing that pre-release, and delete it afterwards. Install the real build (`pio run -e core2 -t upload`) when done.
+Any of these flags in another build stops it compiling. To run a test: install a good test version over USB, put the next version's `firmware.json` and `firmware.bin` (from `scripts/make-release.sh ... --version`) on the `update-test` pre-release, and type `update`. Ask Fiona before creating or changing that pre-release, and delete it afterwards. GitHub can keep handing out the old `firmware.json` for a few minutes after it's swapped, so if `update` does nothing (the reply in Telegram names the previous version), wait a few minutes and type it again. Install the real build (`pio run -e core2 -t upload`) when done.
 
 **Building on Fiona's Mac:** the project is in Documents, which syncs to iCloud Drive, and iCloud can delete files from `.pio/build` part way through a build ("No such file or directory" for files the build just made). Building somewhere outside Documents avoids it: `PLATFORMIO_BUILD_DIR=~/pio-build pio run -e core2-updatetest`.
 

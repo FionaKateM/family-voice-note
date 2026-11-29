@@ -32,7 +32,7 @@ void Core2FirmwareInstaller::startUp() {
         // back on the very next restart, even after a power cut.
         esp_ota_mark_app_valid_cancel_rollback();
     }
-    if (trial_.active()) {
+    if (trial_.active() && !back) {
         log_.info("Version " + firmwareVersion() + " is on trial: start " + std::to_string(trial_.starts()) + " of " +
                   std::to_string(UpdateTrial::kMaxStarts) + ". It's kept once it reaches Telegram.");
     }
