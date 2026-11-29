@@ -9,8 +9,20 @@ std::string& pretendVersion() {
 }
 }  // namespace
 
+// The update test build (core2-updatetest) gives each test firmware its own
+// version with -DFVB_TEST_VERSION=0.1.0.2. Nothing else may.
+#if defined(FVB_TEST_VERSION) && !defined(FVB_UPDATE_TEST)
+#error "FVB_TEST_VERSION is only for the core2-updatetest build"
+#endif
+#define FVB_TEXT2(x) #x
+#define FVB_TEXT(x) FVB_TEXT2(x)
+
 const std::string& firmwareVersion() {
+#ifdef FVB_TEST_VERSION
+    static const std::string built = FVB_TEXT(FVB_TEST_VERSION);
+#else
     static const std::string built = kFirmwareVersion;
+#endif
     const std::string& pretend = pretendVersion();
     return pretend.empty() ? built : pretend;
 }
