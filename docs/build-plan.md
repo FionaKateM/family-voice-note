@@ -56,6 +56,8 @@ Goal: everything from Stage 1 running on the Core2, the audio proven, and an int
 
 **2.8 Power.** Battery level, charging detection and low battery alerts. Also the unplugged warning (on battery for 30 minutes) and the switching-off message at 3%, then a clean shutdown (section 4 of the requirements).
 
+**2.9 Approving name and photo changes.** When a contact changes their name or photo with `/me`, the change waits for an admin to approve it. Every admin gets a message showing what it's changing from and to, with Yes and No buttons. The first admin to answer decides, the others are told, and the contact gets an approved or not approved message (no reason given). The box keeps the old name and photo until then, and a newer change replaces one that's still waiting. Also: when a new contact finishes setting up, send the admins' "Approve?" message as their photo, with all their details underneath. Also: admins can add themselves as a contact from `/addcontact` (Me or Someone else), with no invite link and no approval, and their own `/me` name and photo changes save straight away. The other admins are told, with no buttons (requirements section 10).
+
 ## Stage 3: Three devices
 
 Goal: all three devices installed and working, set up by someone who isn't technical.
