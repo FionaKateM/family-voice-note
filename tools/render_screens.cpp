@@ -53,6 +53,7 @@ int main(int argc, char** argv) {
     msg(g, true, StoredMessage::Status::Unread, 8000, kNow - 3000);
     msg(g, false, StoredMessage::Status::Waiting, 90000, kNow - 100);
     msg(u, true, StoredMessage::Status::Heard, 5000, kNow - 3000);
+    msg(u, true, StoredMessage::Status::Unread, 4000, kNow - 1000);  // asleep with a badge: Zzz and badge together
     for (int i = 0; i < 4; ++i) msg(g, i % 2 == 0, StoredMessage::Status::Heard, 6000 + 9000 * i, kNow - 20000 + i * 100);
 
     Screens screens(hw, storage);

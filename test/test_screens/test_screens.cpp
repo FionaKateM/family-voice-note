@@ -1384,11 +1384,11 @@ void test_new_message_in_quiet_hours_doesnt_brighten_the_screen() {
 
 namespace {
 
-// Circles centred on (x, kListPhotoY) bigger than `radius` and reddish: the glow.
+// Circles centred on (x, kPhotoY), bigger than `radius` and warm (gold): the glow.
 size_t glowRings(const Box& box, int16_t x, int16_t radius) {
     size_t n = 0;
     for (const auto& c : box.hw.display.shownCircles) {
-        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.r > c.colour.g + 20) ++n;
+        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.r > c.colour.b + 20) ++n;
     }
     return n;
 }
@@ -1429,15 +1429,20 @@ void test_zzz_is_on_top_of_the_photo() {
     c.timezone = "Europe/London";
     c.sleepStart = 14 * 60;  // it's 14:32 in London
     c.sleepEnd = 15 * 60;
-    box.storage.people.addContact(c);
+    const uint32_t granny = box.storage.people.addContact(c);
+    box.addUnread(granny);  // the badge as well
     box.storage.settings.setTimezone("Europe/London");
     box.start();
+    TEST_ASSERT_TRUE(box.hw.display.shows("1"));
     size_t letters = 0;
     for (const auto& t : box.hw.display.shownTexts) {
         if (t.text != "z" && t.text != "Z") continue;
         ++letters;
         // Every corner of the letter is inside the photo's circle.
         const int w = box.hw.display.textWidth(t.text, t.size), h = box.hw.display.textHeight(t.size);
+        // In the bottom left, clear of the unread badge (top right).
+        TEST_ASSERT_TRUE_MESSAGE(t.x + w < layout::kPhotoX, "a Z right of the middle");
+        TEST_ASSERT_TRUE_MESSAGE(t.y + h > layout::kPhotoY, "a Z wholly above the middle");
         for (int cx : {static_cast<int>(t.x), t.x + w}) {
             for (int cy : {static_cast<int>(t.y), t.y + h}) {
                 const int dx = cx - layout::kPhotoX, dy = cy - layout::kPhotoY;

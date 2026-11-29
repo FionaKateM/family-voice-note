@@ -44,7 +44,9 @@ const Colour kContactColours[] = {
 };
 
 // The glow behind the photo of a contact with unread messages (ticket 2.10).
-const Colour kGlow{235, 45, 60};
+// Warm gold: stands out on the dark blue, and isn't the red of record,
+// delete or the badge. Tune on the device.
+const Colour kGlow{255, 196, 64};
 
 // `a` mixed with `b`: 0 is all `a`, 255 all `b`.
 Colour mix(Colour a, Colour b, int amount) {
@@ -64,15 +66,18 @@ void unreadGlow(Display& d, int16_t cx, int16_t cy, int16_t radius) {
     }
 }
 
-// "Zzz" on top of an asleep contact's darkened photo, rising from bottom left
-// to top right, each letter bigger than the last, all inside the circle.
+// "Zzz" on top of an asleep contact's darkened photo, small, following the
+// inside of its bottom left edge: rising from the bottom towards the left,
+// the last letter biggest. Well away from the unread badge, top right.
 void sleepingLetters(Display& d, int16_t cx, int16_t cy, int16_t radius) {
     struct Letter {
         const char* text;
         int dx, dy;  // centre, in 82ths of the radius (the big photo's radius)
         uint8_t size;
     };
-    const Letter letters[] = {{"z", -34, 26, 3}, {"z", -4, -2, 4}, {"Z", 32, -34, 5}};
+    // Each about 60/82 of the radius from the centre: 20, 45 and 70 degrees
+    // round from straight down, towards the left.
+    const Letter letters[] = {{"z", -20, 55, 2}, {"z", -42, 42, 2}, {"Z", -55, 20, 3}};
     for (const Letter& l : letters) {
         const uint8_t size = static_cast<uint8_t>(l.size * radius / 82 > 1 ? l.size * radius / 82 : 1);
         const int16_t x = static_cast<int16_t>(cx + l.dx * radius / 82 - d.textWidth(l.text, size) / 2);
