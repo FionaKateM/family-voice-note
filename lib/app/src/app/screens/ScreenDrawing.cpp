@@ -43,6 +43,44 @@ const Colour kContactColours[] = {
     {230, 160, 50}, {60, 170, 160}, {200, 90, 150}, {120, 130, 210},
 };
 
+// The glow behind the photo of a contact with unread messages (ticket 2.10).
+const Colour kGlow{235, 45, 60};
+
+// `a` mixed with `b`: 0 is all `a`, 255 all `b`.
+Colour mix(Colour a, Colour b, int amount) {
+    auto one = [amount](uint8_t x, uint8_t y) { return static_cast<uint8_t>(x + (y - x) * amount / 255); };
+    return Colour{one(a.r, b.r), one(a.g, b.g), one(a.b, b.b)};
+}
+
+// A soft red glow round a photo of `radius`: rings fading out into the
+// background, drawn before the photo so only the part outside it shows.
+void unreadGlow(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+    const int width = radius * 22 / 100 > 6 ? radius * 22 / 100 : 6;  // about 18 pixels round the big photo
+    const int rings = 6;
+    for (int i = rings; i >= 1; --i) {  // outermost (faintest) first
+        const int16_t r = static_cast<int16_t>(radius + width * i / rings);
+        const int strength = 140 * (rings + 1 - i) / rings;  // gentle: never fully red
+        d.fillCircle(cx, cy, r, mix(kBackground, kGlow, strength));
+    }
+}
+
+// "Zzz" on top of an asleep contact's darkened photo, rising from bottom left
+// to top right, each letter bigger than the last, all inside the circle.
+void sleepingLetters(Display& d, int16_t cx, int16_t cy, int16_t radius) {
+    struct Letter {
+        const char* text;
+        int dx, dy;  // centre, in 82ths of the radius (the big photo's radius)
+        uint8_t size;
+    };
+    const Letter letters[] = {{"z", -34, 26, 3}, {"z", -4, -2, 4}, {"Z", 32, -34, 5}};
+    for (const Letter& l : letters) {
+        const uint8_t size = static_cast<uint8_t>(l.size * radius / 82 > 1 ? l.size * radius / 82 : 1);
+        const int16_t x = static_cast<int16_t>(cx + l.dx * radius / 82 - d.textWidth(l.text, size) / 2);
+        const int16_t y = static_cast<int16_t>(cy + l.dy * radius / 82 - d.textHeight(size) / 2);
+        d.drawText(x, y, l.text, kWhite, size);
+    }
+}
+
 Colour dim(Colour c) { return Colour{static_cast<uint8_t>(c.r / 3), static_cast<uint8_t>(c.g / 3), static_cast<uint8_t>(c.b / 3)}; }
 
 // A straight line `thickness` pixels wide. Smooth on the Core2.
@@ -316,15 +354,13 @@ void Screens::drawListItem(int slot, float place, bool decorations) {
     }
     const ContactView& view = contacts_[item];
     if (decorations && slot == 0) {
-        drawContactPhoto(view);  // the big one: photo, Zzz and badge
+        drawContactPhoto(view);  // the big one: glow, photo, Zzz and badge
         return;
     }
+    // The glow moves with the photo while the list slides. Side contacts get no
+    // badge or dot: the glow says there's something to hear.
+    if (view.unread > 0) unreadGlow(d, x, kPhotoY, radius);
     drawPhoto(view.contact, x, kPhotoY, radius, view.asleep);
-    if (decorations && view.unread > 0) {
-        // The red dot on the side nearer the middle, so it's on the screen.
-        const int16_t dotX = static_cast<int16_t>(x + (x < kPhotoX ? 28 : -28));
-        d.fillCircle(dotX, static_cast<int16_t>(kPhotoY - 28), 8, kRed);
-    }
 }
 
 // The Volume item in the list: a speaker in a circle.
@@ -333,19 +369,15 @@ void Screens::drawVolumeItem(int16_t x, int16_t radius) {
     d.fillCircle(x, kPhotoY, radius, kControl);
     speakerIcon(d, static_cast<int16_t>(x + radius / 8), kPhotoY, static_cast<int16_t>(radius * 6 / 10), kWhite);
 }
-// The contact's photo, with Zzz if they're asleep and the unread badge.
-// In the same place on the list and on their own screen.
+// The middle contact's photo on the list: the red glow behind it if they have
+// unread messages, "Zzz" on top if they're asleep, and the unread badge.
 void Screens::drawContactPhoto(const ContactView& view) {
     Display& d = hw_.display;
+    if (view.unread > 0) unreadGlow(d, kPhotoX, kPhotoY, kPhotoRadius);
     drawPhoto(view.contact, kPhotoX, kPhotoY, kPhotoRadius, view.asleep);
 
-    // Asleep: the photo is dimmed and "Zzz" rises from its top left corner,
-    // each letter bigger than the last.
-    if (view.asleep) {
-        d.drawText(kPhotoX - 96, kPhotoY - 46, "z", kWhite, 2);
-        d.drawText(kPhotoX - 82, kPhotoY - 72, "z", kWhite, 3);
-        d.drawText(kPhotoX - 62, kPhotoY - 100, "Z", kWhite, 4);
-    }
+    // Asleep: the photo is darkened, with "Zzz" on top of it.
+    if (view.asleep) sleepingLetters(d, kPhotoX, kPhotoY, kPhotoRadius);
 
     // Unread badge, top right of the photo.
     if (view.unread > 0) {

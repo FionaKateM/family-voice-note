@@ -394,6 +394,20 @@ void test_failed_save_is_reported() {
     TEST_ASSERT_FALSE(s.setVoiceVolume(10));
 }
 
+void test_idle_dim_time() {
+    FakeSettingsStore store;
+    DeviceSettings s(store);
+    TEST_ASSERT_EQUAL(60, s.idleDimSeconds());  // 1 minute
+    TEST_ASSERT_TRUE(s.setIdleDimSeconds(30));
+    TEST_ASSERT_TRUE(s.setIdleDimSeconds(600));
+    TEST_ASSERT_EQUAL(600, DeviceSettings(store).idleDimSeconds());
+    TEST_ASSERT_FALSE(s.setIdleDimSeconds(29));
+    TEST_ASSERT_FALSE(s.setIdleDimSeconds(601));
+    TEST_ASSERT_EQUAL(600, s.idleDimSeconds());
+    store.values["idle_dim_s"] = "5";  // nonsense saved somehow: the default
+    TEST_ASSERT_EQUAL(60, s.idleDimSeconds());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_defaults_match_requirements);
@@ -424,5 +438,6 @@ int main(int, char**) {
     RUN_TEST(test_contact_list_ignores_missing_records);
     RUN_TEST(test_contact_list_is_capped);
     RUN_TEST(test_failed_save_is_reported);
+    RUN_TEST(test_idle_dim_time);
     return UNITY_END();
 }

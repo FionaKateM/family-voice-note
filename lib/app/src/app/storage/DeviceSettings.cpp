@@ -17,6 +17,7 @@ constexpr const char* kQuietEnd = "quiet_end";
 constexpr const char* kVoiceVolume = "voice_vol";
 constexpr const char* kAlertVolume = "alert_vol";
 constexpr const char* kMaxRecording = "max_rec_s";
+constexpr const char* kIdleDim = "idle_dim_s";
 constexpr const char* kKeepDays = "keep_days";
 // Saved by older versions: the box-wide monitoring mode. Now each admin has their own.
 constexpr const char* kOldMonitorMode = "monitor_mode";
@@ -89,6 +90,15 @@ uint32_t DeviceSettings::maxRecordingSeconds() const {
 }
 bool DeviceSettings::setMaxRecordingSeconds(uint32_t seconds) {
     return setBoundedInt(kMaxRecording, seconds, kMinMaxRecordingSeconds, kMaxMaxRecordingSeconds);
+}
+
+uint32_t DeviceSettings::idleDimSeconds() const {
+    const int64_t value = store_.getInt(kIdleDim, kDefaultIdleDimSeconds);
+    if (value < kMinIdleDimSeconds || value > kMaxIdleDimSeconds) return kDefaultIdleDimSeconds;
+    return static_cast<uint32_t>(value);
+}
+bool DeviceSettings::setIdleDimSeconds(uint32_t seconds) {
+    return setBoundedInt(kIdleDim, seconds, kMinIdleDimSeconds, kMaxIdleDimSeconds);
 }
 
 uint32_t DeviceSettings::keepDays() const { return static_cast<uint32_t>(store_.getInt(kKeepDays, kDefaultKeepDays)); }

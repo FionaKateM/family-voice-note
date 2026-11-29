@@ -137,6 +137,24 @@ bool parseTimeOfDay(const std::string& typed, uint16_t& minutes) {
     return true;
 }
 
+// A length of time typed for /idledim: "90" or "90 seconds", "2 min" or
+// "2 minutes". False for anything else.
+bool parseDuration(std::string s, uint64_t& seconds) {
+    s = lower(text::trim(s));
+    size_t digits = 0;
+    while (digits < s.size() && std::isdigit(static_cast<unsigned char>(s[digits]))) ++digits;
+    if (digits == 0 || !text::parseUint(s.substr(0, digits), seconds) || seconds > 100000) return false;
+    const std::string unit = text::trim(s.substr(digits));
+    if (unit.empty() || unit == "s" || unit == "sec" || unit == "secs" || unit == "second" || unit == "seconds") {
+        return true;
+    }
+    if (unit == "m" || unit == "min" || unit == "mins" || unit == "minute" || unit == "minutes") {
+        seconds *= 60;
+        return true;
+    }
+    return false;
+}
+
 std::string describeSeconds(uint32_t seconds) {
     const uint32_t m = seconds / 60, s = seconds % 60;
     std::string out;
@@ -152,7 +170,7 @@ std::string describeSeconds(uint32_t seconds) {
 // they're on is the conversation step:
 //
 //   main, contacts, copies, admins, remove_contact, remove_admin, confirm, quiet, quiet_start, quiet_end, zone, zone_pick,
-//   voice, alert, maxrec, keep, name, status
+//   voice, alert, maxrec, keep, dim, name, status
 //
 // After a change is saved it goes back to the main page, saying what changed.
 
@@ -206,6 +224,16 @@ public:
             }
             return saved(ctx, state, done, true);
         }
+        if (state.step == "dim") {
+            const std::string done =
+                parseDuration(typed, n) ? s_.setIdleDim(static_cast<uint32_t>(n)) : "";
+            if (done.empty()) {
+                ctx.reply("Please type a time from 30 seconds to 10 minutes, for example 90 seconds or 2 minutes, or "
+                          "tap a button above.");
+                return Outcome::Continue;
+            }
+            return saved(ctx, state, done, true);
+        }
         if (state.step == "keep") {
             const std::string done = parseNumber(typed, n) && n <= 100000 ? s_.setKeepDays(static_cast<uint32_t>(n)) : "";
             if (done.empty()) {
@@ -245,7 +273,7 @@ public:
             }
             static const std::set<std::string> kPages = {
                 "main",  "contacts", "copies", "admins", "remove_contact",
-                "remove_admin", "quiet", "quiet_start", "zone", "voice", "alert", "maxrec", "keep", "name", "status"};
+                "remove_admin", "quiet", "quiet_start", "zone", "voice", "alert", "maxrec", "keep", "dim", "name", "status"};
             if (kPages.count(page)) {
                 show(ctx, state, page);
                 return Outcome::Continue;
@@ -289,6 +317,9 @@ public:
         }
         if (value.compare(0, 4, "alv:") == 0 && text::parseUint(value.substr(4), n) && n <= 100) {
             return saved(ctx, state, s_.setVolume(true, static_cast<uint8_t>(n)));
+        }
+        if (value.compare(0, 4, "dim:") == 0 && text::parseUint(value.substr(4), n) && n <= 100000) {
+            return saved(ctx, state, s_.setIdleDim(static_cast<uint32_t>(n)));
         }
         if (value.compare(0, 4, "rec:") == 0 && text::parseUint(value.substr(4), n) && n <= 100000) {
             return saved(ctx, state, s_.setMaxRecording(static_cast<uint32_t>(n)));
@@ -565,6 +596,19 @@ private:
                    std::to_string(DeviceSettings::kMinMaxRecordingSeconds) + " to " +
                    std::to_string(DeviceSettings::kMaxMaxRecordingSeconds) + ".";
         }
+        if (page == "dim") {
+            const uint32_t current = settings.idleDimSeconds();
+            std::vector<InlineButton> buttons;
+            for (uint32_t s : {30u, 60u, 120u, 300u, 600u}) {
+                buttons.push_back(ctx.button(std::string(s == current ? kTick : "") + recordingLabel(s), "dim:" + std::to_string(s)));
+            }
+            k = inRows(buttons, 3);
+            k.push_back({back});
+            return "The box's screen dims after " + describeSeconds(current) +
+                   " with nothing pressed. The next tap or press only brightens it, so it can't open a contact or "
+                   "start a recording by mistake.\n\nPick a new time, or type one from 30 seconds to 10 minutes, for "
+                   "example 90 seconds.";
+        }
         if (page == "keep") {
             const uint32_t current = settings.keepDays();
             std::vector<InlineButton> buttons;
@@ -593,11 +637,11 @@ private:
             {ctx.button("Quiet hours", "go:quiet"), ctx.button("Time zone", "go:zone")},
             {ctx.button("Voice volume", "go:voice"), ctx.button("Alert volume", "go:alert")},
             {ctx.button("Max recording", "go:maxrec"), ctx.button("Keep messages", "go:keep")},
-            {ctx.button("Child's name", "go:name")},
+            {ctx.button("Screen dim", "go:dim"), ctx.button("Child's name", "go:name")},
             {ctx.button("Status", "go:status"), ctx.button("Last deleted", "trash")},
             {ctx.button("Done", "done")},
         };
-        if (s_.onUpdate_) k[4].push_back(ctx.button("Update", "update"));  // beside Child's name
+        if (s_.onUpdate_) k[4].push_back(ctx.button("Update", "update"));  // beside Screen dim and Child's name
         if (!note.empty()) return note + "\n\nAnything else?";
         return "Settings for " + child() + "'s box. What would you like to look at or change?";
     }
@@ -687,6 +731,15 @@ AdminSettings::AdminSettings(Bot& bot, Storage& storage, InviteFlows& invites, F
                         ctx.reply(done.empty() ? "Send a number of seconds from 10 to 900, for example /maxrecording 360."
                                                : done);
                     });
+    bot_.addCommand("idledim", Roles::kAdmin, "",
+                    [this](Context& ctx, const std::string& arg) {
+                        if (arg.empty()) return open(ctx, "dim");
+                        uint64_t n = 0;
+                        const std::string done = parseDuration(arg, n) ? setIdleDim(static_cast<uint32_t>(n)) : "";
+                        ctx.reply(done.empty() ? "Send a time from 30 seconds to 10 minutes, for example /idledim 90 or "
+                                                 "/idledim 2 min."
+                                               : done);
+                    });
     bot_.addCommand("keepmessages", Roles::kAdmin, "",
                     [this](Context& ctx, const std::string& arg) {
                         if (arg.empty()) return open(ctx, "keep");
@@ -753,6 +806,11 @@ std::string AdminSettings::setVolume(bool alert, uint8_t percent) {
 std::string AdminSettings::setMaxRecording(uint32_t seconds) {
     if (!storage_.settings.setMaxRecordingSeconds(seconds)) return "";
     return "The longest voice note is now " + describeSeconds(seconds) + ".";
+}
+
+std::string AdminSettings::setIdleDim(uint32_t seconds) {
+    if (!storage_.settings.setIdleDimSeconds(seconds)) return "";
+    return "The box's screen now dims after " + describeSeconds(seconds) + " with nothing pressed.";
 }
 
 std::string AdminSettings::setKeepDays(uint32_t days) {

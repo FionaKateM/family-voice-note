@@ -29,6 +29,7 @@ int third(int16_t x) {
 
 void Screens::begin() {
     hw_.audio.setVolume(storage_.settings.voiceVolume());
+    hw_.display.setBrightness(kScreenBrightness);
     show(Screen::Starting);
     draw();
     dirty_ = false;
@@ -43,13 +44,11 @@ void Screens::tick() {
 
     checkPlaybackEnded();
 
-    const bool reviewing =
-        screen_ == Screen::Review || screen_ == Screen::ConfirmDelete;
-    if (reviewing && playing_ == Playing::Nothing && now - lastActivity_ >= kReviewTimeoutMs) {
-        hw_.log.info("Recording left on review, moved to the bin");
-        binRecording();
-        goToContact();
-    }
+    // Idle dim. The time doesn't count while something is playing or recording.
+    const bool busy = screen_ == Screen::Starting || screen_ == Screen::Recording || playing_ != Playing::Nothing;
+    if (busy) idleSince_ = now;
+    const uint64_t dimAfterMs = static_cast<uint64_t>(storage_.settings.idleDimSeconds()) * 1000;
+    if (!dimmed_ && now - idleSince_ >= dimAfterMs) dimScreen();
 
     if ((screen_ == Screen::Contact || screen_ == Screen::Volume) && playing_ == Playing::Nothing &&
         now - lastActivity_ >= kContactTimeoutMs) {
@@ -68,6 +67,13 @@ void Screens::tick() {
         if (screen_ == Screen::NoContacts && !contacts_.empty()) show(Screen::Home);
         if (screen_ == Screen::Home && contacts_.empty()) show(Screen::NoContacts);
         dirty_ = true;
+    }
+
+    // A new message brightens the screen and restarts the idle dim time.
+    if (arrivalWake_) {
+        arrivalWake_ = false;
+        idleSince_ = now;
+        if (dimmed_) wake();
     }
 
     playWaitingSounds(now);
@@ -99,7 +105,14 @@ void Screens::tick() {
 }
 
 void Screens::handle(const InputEvent& event) {
-    lastActivity_ = hw_.clock.millisSinceBoot();
+    const uint64_t now = hw_.clock.millisSinceBoot();
+    idleSince_ = now;
+    // A tap or press on a dimmed screen only brightens it.
+    if (dimmed_) {
+        wake();
+        return;
+    }
+    lastActivity_ = now;
     switch (screen_) {
         case Screen::Starting:
             break;  // ignore anything pressed while starting up
@@ -155,6 +168,35 @@ void Screens::goToContact() {
     }
     scroll_ = 0;  // the newest, so a message just sent is in view
     show(Screen::Contact);
+}
+
+void Screens::dimScreen() {
+    dimmed_ = true;
+    hw_.display.setBrightness(kDimBrightness);
+    hw_.log.debug("Screen dimmed");
+}
+
+void Screens::wake() {
+    dimmed_ = false;
+    hw_.display.setBrightness(kScreenBrightness);
+    idleSince_ = hw_.clock.millisSinceBoot();
+    // A recording waiting on review stays there, so it isn't lost from view.
+    if (screen_ == Screen::Review || screen_ == Screen::ConfirmDelete) {
+        lastActivity_ = idleSince_;
+        dirty_ = true;
+        return;
+    }
+    // Otherwise the contacts list: on the first contact with unread messages,
+    // or the one it was last on.
+    reloadContacts();
+    for (const auto& view : contacts_) {
+        if (view.unread > 0) {
+            currentNumber_ = view.contact.number;
+            break;
+        }
+    }
+    slideDirection_ = 0;
+    goHome();
 }
 
 // Reads every contact's index file. Fine on the laptop; on the device, with up
@@ -569,6 +611,7 @@ void Screens::noteArrivals(uint32_t contact, const std::vector<StoredMessage>& m
     if (arrivalsKnown_ && newest > before && !isQuietHours(storage_.settings, hw_.clock)) {
         hw_.log.info("New message from contact " + std::to_string(contact) + ": chime");
         newMessageSound_ = true;
+        arrivalWake_ = true;
     }
     newestReceived_[contact] = std::max(before, newest);
 }

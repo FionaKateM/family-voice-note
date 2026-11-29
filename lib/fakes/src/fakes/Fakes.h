@@ -59,16 +59,44 @@ public:
     uint16_t height() const override { return 240; }
     void setOn(bool value) override { on = value; }
     void setBrightness(uint8_t percent) override { brightness = percent; }
-    void clear() override { pending.clear(); pendingShapes = 0; }
+    // A circle or piece of text drawn, and where.
+    struct Circle {
+        int16_t x, y, radius;
+        Colour colour;
+    };
+    struct Text {
+        int16_t x, y;
+        std::string text;
+        uint8_t size;
+    };
+
+    void clear() override {
+        pending.clear();
+        pendingShapes = 0;
+        pendingCircles.clear();
+        pendingTexts.clear();
+    }
     void fillRect(int16_t, int16_t, int16_t, int16_t, Colour) override { ++pendingShapes; }
-    void fillCircle(int16_t, int16_t, int16_t, Colour) override { ++pendingShapes; }
+    void fillCircle(int16_t x, int16_t y, int16_t radius, Colour colour) override {
+        ++pendingShapes;
+        pendingCircles.push_back({x, y, radius, colour});
+    }
     void fillTriangle(int16_t, int16_t, int16_t, int16_t, int16_t, int16_t, Colour) override { ++pendingShapes; }
-    void drawText(int16_t, int16_t, const std::string& text, Colour, uint8_t) override { pending.push_back(text); }
+    void drawText(int16_t x, int16_t y, const std::string& text, Colour, uint8_t size) override {
+        pending.push_back(text);
+        pendingTexts.push_back({x, y, text, size});
+    }
     int16_t textWidth(const std::string& text, uint8_t size) const override {
         return static_cast<int16_t>(text.size() * 6 * size);
     }
     int16_t textHeight(uint8_t size) const override { return static_cast<int16_t>(8 * size); }
-    void present() override { shown = pending; shownShapes = pendingShapes; ++presentCount; }
+    void present() override {
+        shown = pending;
+        shownShapes = pendingShapes;
+        shownCircles = pendingCircles;
+        shownTexts = pendingTexts;
+        ++presentCount;
+    }
 
     bool shows(const std::string& text) const {
         return std::any_of(shown.begin(), shown.end(),
@@ -81,6 +109,10 @@ public:
     std::vector<std::string> shown;
     int pendingShapes = 0;
     int shownShapes = 0;  // shapes in the last screen shown
+    std::vector<Circle> pendingCircles;
+    std::vector<Circle> shownCircles;  // in the last screen shown, in the order drawn
+    std::vector<Text> pendingTexts;
+    std::vector<Text> shownTexts;
     int presentCount = 0;
 };
 

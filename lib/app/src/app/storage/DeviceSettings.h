@@ -29,6 +29,11 @@ public:
     static constexpr uint32_t kDefaultMaxRecordingSeconds = 360;
     static constexpr uint32_t kMinMaxRecordingSeconds = 10;
     static constexpr uint32_t kMaxMaxRecordingSeconds = 15 * 60;
+    // How long the box's screen waits with no taps or button presses before it
+    // dims (requirements section 4).
+    static constexpr uint32_t kDefaultIdleDimSeconds = 60;
+    static constexpr uint32_t kMinIdleDimSeconds = 30;
+    static constexpr uint32_t kMaxIdleDimSeconds = 10 * 60;
     static constexpr uint32_t kDefaultKeepDays = 60;  // 0 means keep forever
     static constexpr uint32_t kMaxKeepDays = 3650;
     static constexpr size_t kMaxWifiNetworks = 5;
@@ -63,6 +68,9 @@ public:
 
     uint32_t maxRecordingSeconds() const;
     bool setMaxRecordingSeconds(uint32_t seconds);
+
+    uint32_t idleDimSeconds() const;
+    bool setIdleDimSeconds(uint32_t seconds);
 
     uint32_t keepDays() const;
     bool setKeepDays(uint32_t days);

@@ -89,5 +89,8 @@ int main(int argc, char** argv) {
     save(canvas, "09-list-sliding");
     fh.clock.bootMs += 1000; screens.tick();
     save(canvas, "10-list-asleep");
+    fh.input.press(Button::Left); deliver();   // Cousin, with an unread message, now on the side
+    fh.clock.bootMs += 1000; screens.tick();
+    save(canvas, "11-list-unread-side");
     return 0;
 }

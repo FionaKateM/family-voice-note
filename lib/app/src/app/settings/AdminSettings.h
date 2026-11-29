@@ -29,6 +29,8 @@ namespace fvb {
 //   /volume [percent]        voice volume
 //   /alertvolume [percent]   chimes and alerts
 //   /maxrecording [seconds]  longest voice note, 10 to 900 seconds
+//   /idledim [time]          how long before the box's screen dims, 30 seconds to
+//                            10 minutes, e.g. /idledim 90 or /idledim 2 min
 //   /keepmessages [days]     days before voice notes are removed, 0 to 3650 (0 is for ever)
 //   /childname [name]
 //   /status                  battery, Wi-Fi, storage, firmware, messages waiting
@@ -73,6 +75,7 @@ private:
     std::string setVolume(bool alert, uint8_t percent);
     std::string setMaxRecording(uint32_t seconds);
     std::string setKeepDays(uint32_t days);
+    std::string setIdleDim(uint32_t seconds);
     std::string setChildName(const std::string& name, std::string& problem);
     std::string setCopyMode(int64_t admin, CopyMode mode);
     std::string setTimezone(const std::string& zone);

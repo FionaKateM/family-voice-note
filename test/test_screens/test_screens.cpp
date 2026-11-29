@@ -7,6 +7,7 @@
 #include <string>
 
 #include "app/Version.h"
+#include "app/screens/ScreenLayout.h"
 #include "app/screens/Screens.h"
 #include "app/storage/Paths.h"
 #include "app/storage/Storage.h"
@@ -635,49 +636,41 @@ void test_confirm_by_tapping_tick_and_cross() {
     TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
 }
 
-void test_review_left_alone_is_binned() {
+void test_review_waits_until_sent_or_deleted() {
     Box box;
     box.addContact("Granny");
     box.start();
     box.open();
     box.record(4000);
-    box.wait(Screens::kReviewTimeoutMs - 1);
+    // Left alone for half an hour: still waiting, nothing binned or sent. The
+    // screen dims, and a tap only brightens it, staying on review.
+    box.wait(30 * 60 * 1000);
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
-    box.wait(1);
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
-    TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    TEST_ASSERT_EQUAL(0, box.storage.bin.entries().size());
     TEST_ASSERT_TRUE(box.storage.outbox.empty());
-    TEST_ASSERT_FALSE(box.hw.files.exists(paths::kRecording));
-}
-
-void test_review_timer_restarts_on_input_and_waits_for_playback() {
-    Box box;
-    box.addContact("Granny");
-    box.start();
-    box.open();
-    box.record(4000);
-    box.wait(Screens::kReviewTimeoutMs - 1000);
-    box.press(Button::Left);  // listen
-    box.wait(Screens::kReviewTimeoutMs);  // still playing, so it waits
+    TEST_ASSERT_TRUE(box.hw.files.exists(paths::kRecording));
+    box.press(Button::Middle);  // wakes only: doesn't send
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
-    box.finishPlaying();
-    box.wait(Screens::kReviewTimeoutMs - 1);
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
-    box.wait(1);
+    TEST_ASSERT_TRUE(box.storage.outbox.empty());
+    box.press(Button::Middle);  // now it sends
     TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
-    TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
+    TEST_ASSERT_FALSE(box.storage.outbox.empty());
 }
 
-void test_question_left_unanswered_is_binned_too() {
+void test_delete_question_waits_too_and_wakes_on_it() {
     Box box;
     box.addContact("Granny");
     box.start();
     box.open();
     box.record(4000);
     box.press(Button::Right);  // delete?
-    box.wait(Screens::kReviewTimeoutMs);
-    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
-    TEST_ASSERT_EQUAL(1, box.storage.bin.entries().size());
+    box.wait(30 * 60 * 1000);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::ConfirmDelete);
+    box.press(Button::Right);  // wakes only: doesn't delete
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::ConfirmDelete);
+    TEST_ASSERT_EQUAL(0, box.storage.bin.entries().size());
 }
 
 // ---- Playing on a contact's screen ----
@@ -1213,6 +1206,249 @@ void test_leds_pulse_when_something_is_unread_and_go_off_once_heard() {
     TEST_ASSERT_TRUE(box.hw.leds.allShown(Colour{}));
 }
 
+// ---------------------------------------------------------------------------
+// Idle dim (ticket 2.10)
+
+namespace {
+constexpr uint32_t kDimMs = DeviceSettings::kDefaultIdleDimSeconds * 1000;
+}
+
+void test_screen_dims_after_a_minute_with_nothing_pressed() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    TEST_ASSERT_EQUAL(Screens::kScreenBrightness, box.hw.display.brightness);
+    box.wait(kDimMs - Screens::kStartingScreenMs - 1);  // counted from start-up
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.wait(1);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    TEST_ASSERT_EQUAL(Screens::kDimBrightness, box.hw.display.brightness);
+}
+
+void test_any_press_restarts_the_idle_time() {
+    Box box;
+    box.addContact("Granny");
+    box.addContact("Grandad");
+    box.start();
+    box.wait(kDimMs - 5000);
+    box.press(Button::Right);
+    box.wait(kDimMs - 1);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.wait(1);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+}
+
+void test_idle_dim_time_is_the_admins_setting() {
+    Box box;
+    box.addContact("Granny");
+    TEST_ASSERT_TRUE(box.storage.settings.setIdleDimSeconds(30));
+    box.start();
+    box.wait(30 * 1000);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+}
+
+void test_waking_tap_does_nothing_else() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.start();
+    box.wait(kDimMs);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    box.tap(kPhotoX, kPhotoY);  // would open Granny if the screen were bright
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    TEST_ASSERT_EQUAL(Screens::kScreenBrightness, box.hw.display.brightness);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_EQUAL(granny, box.screens.currentContact());
+    box.tap(kPhotoX, kPhotoY);  // now it does
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Contact);
+}
+
+void test_waking_on_a_contacts_screen_never_starts_a_recording() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addContact("Grandad");
+    box.start();
+    box.open();
+    box.wait(kDimMs);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    box.press(Button::Middle);  // record, if it were bright
+    TEST_ASSERT_TRUE(box.hw.audio.recording.empty());
+    // Back to the list, on the contact it was on.
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_EQUAL(granny, box.screens.currentContact());
+}
+
+void test_waking_goes_to_the_first_contact_with_unread_messages() {
+    Box box;
+    box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    const uint32_t auntie = box.addContact("Auntie");
+    box.addUnread(auntie);
+    box.addUnread(grandad);
+    box.start();
+    box.wait(kDimMs);
+    box.press(Button::Left);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_EQUAL(grandad, box.screens.currentContact());  // first in the list, not the newest
+}
+
+void test_waking_with_nothing_unread_stays_on_the_last_contact() {
+    Box box;
+    box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    box.start();
+    box.press(Button::Right);
+    box.wait(kDimMs);
+    box.press(Button::Right);  // wakes only, doesn't move
+    TEST_ASSERT_EQUAL(grandad, box.screens.currentContact());
+
+    // On the Volume screen: back to the list, on Volume.
+    box.press(Button::Right);
+    box.press(Button::Middle);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Volume);
+    const uint8_t volume = box.storage.settings.voiceVolume();
+    box.wait(kDimMs);
+    box.press(Button::Right);  // would be louder
+    TEST_ASSERT_EQUAL(volume, box.storage.settings.voiceVolume());
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_TRUE(box.screens.isVolumeSelected());
+}
+
+void test_idle_time_doesnt_count_while_playing() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addUnread(granny);
+    box.start();
+    box.open();
+    box.tapBubble(0);
+    box.wait(5 * 60 * 1000);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.finishPlaying();
+    box.wait(kDimMs - 1);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.wait(1);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+}
+
+void test_idle_time_doesnt_count_while_recording() {
+    Box box;
+    box.addContact("Granny");
+    box.start();
+    box.open();
+    box.press(Button::Middle);  // record
+    box.hw.files.writeFile(paths::kRecording, "mp3");
+    box.wait(5 * 60 * 1000);
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Recording);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.hw.audio.nextRecordingMs = 5 * 60 * 1000;
+    box.press(Button::Middle);  // stop: a real press, not a wake-up
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Review);
+    box.wait(kDimMs - 1);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.wait(1);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+}
+
+void test_new_message_brightens_the_screen_and_restarts_the_time() {
+    Box box;
+    box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    box.start();
+    box.wait(kDimMs);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+    box.addUnread(grandad);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    TEST_ASSERT_TRUE(box.screens.screen() == Screen::Home);
+    TEST_ASSERT_EQUAL(grandad, box.screens.currentContact());
+    // The idle time starts again from the message.
+    box.wait(kDimMs - 1);
+    TEST_ASSERT_FALSE(box.screens.isDimmed());
+    box.wait(1);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+}
+
+void test_new_message_in_quiet_hours_doesnt_brighten_the_screen() {
+    Box box;
+    box.addContact("Granny");
+    const uint32_t grandad = box.addContact("Grandad");
+    makeItQuietHours(box);
+    box.start();
+    box.wait(kDimMs);
+    box.addUnread(grandad);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_TRUE(box.screens.isDimmed());
+}
+
+// ---------------------------------------------------------------------------
+// Unread glow, badge and Zzz (ticket 2.10)
+
+namespace {
+
+// Circles centred on (x, kListPhotoY) bigger than `radius` and reddish: the glow.
+size_t glowRings(const Box& box, int16_t x, int16_t radius) {
+    size_t n = 0;
+    for (const auto& c : box.hw.display.shownCircles) {
+        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.r > c.colour.g + 20) ++n;
+    }
+    return n;
+}
+
+}  // namespace
+
+void test_unread_glow_behind_middle_and_side_contacts() {
+    Box box;
+    const uint32_t granny = box.addContact("Granny");
+    box.addContact("Grandad");
+    box.addUnread(granny);
+    box.start();
+    // Granny in the middle: the glow, and the count badge.
+    TEST_ASSERT_TRUE(glowRings(box, layout::kPhotoX, layout::kPhotoRadius) > 0);
+    TEST_ASSERT_TRUE(box.hw.display.shows("1"));
+
+    // Grandad in the middle, Granny on the left: her glow, but no badge or dot.
+    box.press(Button::Right);
+    box.wait(Screens::kSlideMs);
+    TEST_ASSERT_EQUAL(0, glowRings(box, layout::kPhotoX, layout::kPhotoRadius));
+    TEST_ASSERT_TRUE(glowRings(box, layout::kSidePhotoLeftX, layout::kSidePhotoRadius) > 0);
+    TEST_ASSERT_FALSE(box.hw.display.shows("1"));
+    for (const auto& c : box.hw.display.shownCircles) {
+        TEST_ASSERT_FALSE_MESSAGE(c.radius <= 10 && c.colour.r > 200 && c.colour.g < 80, "a red dot");
+    }
+
+    // Heard: no glow anywhere.
+    box.storage.markHeard(granny, box.storage.messages.messages(granny)[0].id);
+    box.wait(Screens::kRefreshMs);
+    TEST_ASSERT_EQUAL(0, glowRings(box, layout::kSidePhotoLeftX, layout::kSidePhotoRadius));
+}
+
+void test_zzz_is_on_top_of_the_photo() {
+    Box box;
+    Contact c;
+    c.telegramId = 2000;
+    c.name = "Granny";
+    c.timezone = "Europe/London";
+    c.sleepStart = 14 * 60;  // it's 14:32 in London
+    c.sleepEnd = 15 * 60;
+    box.storage.people.addContact(c);
+    box.storage.settings.setTimezone("Europe/London");
+    box.start();
+    size_t letters = 0;
+    for (const auto& t : box.hw.display.shownTexts) {
+        if (t.text != "z" && t.text != "Z") continue;
+        ++letters;
+        // Every corner of the letter is inside the photo's circle.
+        const int w = box.hw.display.textWidth(t.text, t.size), h = box.hw.display.textHeight(t.size);
+        for (int cx : {static_cast<int>(t.x), t.x + w}) {
+            for (int cy : {static_cast<int>(t.y), t.y + h}) {
+                const int dx = cx - layout::kPhotoX, dy = cy - layout::kPhotoY;
+                TEST_ASSERT_TRUE_MESSAGE(dx * dx + dy * dy <= layout::kPhotoRadius * layout::kPhotoRadius,
+                                         "a Z sticks out of the photo");
+            }
+        }
+    }
+    TEST_ASSERT_EQUAL(3, letters);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_starts_with_name_and_version_then_home);
@@ -1251,9 +1487,8 @@ int main(int, char**) {
     RUN_TEST(test_delete_asks_first_and_no_goes_back);
     RUN_TEST(test_delete_yes_moves_recording_to_bin);
     RUN_TEST(test_confirm_by_tapping_tick_and_cross);
-    RUN_TEST(test_review_left_alone_is_binned);
-    RUN_TEST(test_review_timer_restarts_on_input_and_waits_for_playback);
-    RUN_TEST(test_question_left_unanswered_is_binned_too);
+    RUN_TEST(test_review_waits_until_sent_or_deleted);
+    RUN_TEST(test_delete_question_waits_too_and_wakes_on_it);
     RUN_TEST(test_tapping_a_bubble_plays_it_and_marks_it_heard_at_the_end);
     RUN_TEST(test_stopping_early_does_not_mark_heard);
     RUN_TEST(test_going_back_to_the_list_stops_playing_without_marking_heard);
@@ -1289,5 +1524,18 @@ int main(int, char**) {
     RUN_TEST(test_two_sounds_waiting_play_one_after_the_other);
     RUN_TEST(test_leds_follow_the_voice_while_recording);
     RUN_TEST(test_leds_pulse_when_something_is_unread_and_go_off_once_heard);
+    RUN_TEST(test_screen_dims_after_a_minute_with_nothing_pressed);
+    RUN_TEST(test_any_press_restarts_the_idle_time);
+    RUN_TEST(test_idle_dim_time_is_the_admins_setting);
+    RUN_TEST(test_waking_tap_does_nothing_else);
+    RUN_TEST(test_waking_on_a_contacts_screen_never_starts_a_recording);
+    RUN_TEST(test_waking_goes_to_the_first_contact_with_unread_messages);
+    RUN_TEST(test_waking_with_nothing_unread_stays_on_the_last_contact);
+    RUN_TEST(test_idle_time_doesnt_count_while_playing);
+    RUN_TEST(test_idle_time_doesnt_count_while_recording);
+    RUN_TEST(test_new_message_brightens_the_screen_and_restarts_the_time);
+    RUN_TEST(test_new_message_in_quiet_hours_doesnt_brighten_the_screen);
+    RUN_TEST(test_unread_glow_behind_middle_and_side_contacts);
+    RUN_TEST(test_zzz_is_on_top_of_the_photo);
     return UNITY_END();
 }
