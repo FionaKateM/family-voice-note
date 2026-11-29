@@ -1423,7 +1423,7 @@ namespace {
 size_t glowRings(const Box& box, int16_t x, int16_t radius) {
     size_t n = 0;
     for (const auto& c : box.hw.display.shownCircles) {
-        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.b > 80) ++n;
+        if (c.x == x && c.y == layout::kPhotoY && c.radius > radius && c.colour.b > 40) ++n;
     }
     return n;
 }
@@ -1438,6 +1438,13 @@ void test_unread_glow_behind_middle_and_side_contacts() {
     box.start();
     // Granny in the middle: the glow, and the count badge.
     TEST_ASSERT_TRUE(glowRings(box, layout::kPhotoX, layout::kPhotoRadius) > 0);
+    // Smooth: one ring per pixel. And clear of the top of the screen.
+    TEST_ASSERT_TRUE(glowRings(box, layout::kPhotoX, layout::kPhotoRadius) >= 8);
+    for (const auto& c : box.hw.display.shownCircles) {
+        if (c.x == layout::kPhotoX && c.y == layout::kPhotoY) {
+            TEST_ASSERT_TRUE_MESSAGE(c.y - c.radius >= 8, "the glow reaches the top of the screen");
+        }
+    }
     TEST_ASSERT_TRUE(box.hw.display.shows("1"));
 
     // Grandad in the middle, Granny on the left: her glow, but no badge or dot.

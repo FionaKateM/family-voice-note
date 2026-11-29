@@ -53,15 +53,21 @@ Colour mix(Colour a, Colour b, int amount) {
     return Colour{one(a.r, b.r), one(a.g, b.g), one(a.b, b.b)};
 }
 
-// A soft red glow round a photo of `radius`: rings fading out into the
-// background, drawn before the photo so only the part outside it shows.
+// A soft glow round a photo of `radius`: one-pixel rings fading smoothly out
+// into the background, drawn before the photo. The fade eases off (strongest
+// next to the photo, then tailing away), so there's no visible outer edge.
+// About 11 pixels round the big photo, 6 round a side one, so the glow round
+// the middle photo stays clear of the top of the screen.
 void unreadGlow(Display& d, int16_t cx, int16_t cy, int16_t radius) {
-    const int width = radius * 22 / 100 > 6 ? radius * 22 / 100 : 6;  // about 18 pixels round the big photo
-    const int rings = 6;
-    for (int i = rings; i >= 1; --i) {  // outermost (faintest) first
-        const int16_t r = static_cast<int16_t>(radius + width * i / rings);
-        const int strength = 140 * (rings + 1 - i) / rings;  // gentle: never fully red
-        d.fillCircle(cx, cy, r, mix(kBackground, kGlow, strength));
+    const int width = radius * 15 / 100 > 5 ? radius * 15 / 100 : 5;
+    const int strongest = 150;  // out of 255: gentle, never the full colour
+    for (int i = width; i >= 1; --i) {  // outermost (faintest) first
+        const int left = width - i + 1;  // width next to the photo, 1 at the outer edge
+        // Halfway between a straight fade and an eased one: soft at the edge
+        // without fading away too soon.
+        const int strength = strongest * (left * left + left * width) / (2 * width * width);
+        d.fillRing(cx, cy, static_cast<int16_t>(radius + i - 1), static_cast<int16_t>(radius + i),
+                   mix(kBackground, kGlow, strength));
     }
 }
 
@@ -78,7 +84,8 @@ void sleepingLetters(Display& d, int16_t cx, int16_t cy, int16_t radius) {
     // round from straight down, towards the left.
     const Letter letters[] = {{"z", -20, 55, 2}, {"z", -42, 42, 2}, {"Z", -55, 20, 3}};
     for (const Letter& l : letters) {
-        const uint8_t size = static_cast<uint8_t>(l.size * radius / 82 > 1 ? l.size * radius / 82 : 1);
+        const int scaled = (l.size * radius + 41) / 82;  // rounded, so 78 keeps the same sizes as 82
+        const uint8_t size = static_cast<uint8_t>(scaled > 1 ? scaled : 1);
         const int16_t x = static_cast<int16_t>(cx + l.dx * radius / 82 - d.textWidth(l.text, size) / 2);
         const int16_t y = static_cast<int16_t>(cy + l.dy * radius / 82 - d.textHeight(size) / 2);
         d.drawText(x, y, l.text, kWhite, size);
