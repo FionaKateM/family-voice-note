@@ -65,6 +65,12 @@ void Screens::tick() {
         dirty_ = true;
     }
 
+    // The list slides as fast as the screen can be redrawn, then one last,
+    // still frame with the badges back.
+    if (slideDirection_ != 0) {
+        if (!sliding()) slideDirection_ = 0;
+        dirty_ = true;
+    }
     const bool moving = screen_ == Screen::Recording || playing_ != Playing::Nothing;
     if (now - lastFrame_ >= kFrameMs) {
         lastFrame_ = now;
@@ -194,7 +200,15 @@ void Screens::moveContact(int step) {
     }
     index = ((index + step) % count + count) % count;
     currentNumber_ = index == count - 1 ? kVolumeSlot : contacts_[index].contact.number;
+    if (screen_ == Screen::Home) {
+        slideDirection_ = step > 0 ? 1 : -1;
+        slideStart_ = hw_.clock.millisSinceBoot();
+    }
     dirty_ = true;
+}
+
+bool Screens::sliding() const {
+    return screen_ == Screen::Home && slideDirection_ != 0 && hw_.clock.millisSinceBoot() - slideStart_ < kSlideMs;
 }
 
 int64_t Screens::unixNow() const { return hw_.clock.unixTime(); }

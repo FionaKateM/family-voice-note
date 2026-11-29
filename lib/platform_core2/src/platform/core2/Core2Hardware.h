@@ -86,7 +86,7 @@ private:
     // A photo already decoded and cropped to a circle, so redrawing the home
     // screen every second doesn't decode the JPEG every time.
     struct CachedPhoto {
-        std::string key;     // path, size and dimmed
+        std::string key;     // path, and whether it's dimmed
         int64_t fileSize = 0;  // to notice when the photo is replaced
         void* sprite = nullptr;  // an M5Canvas
         uint32_t lastUsed = 0;

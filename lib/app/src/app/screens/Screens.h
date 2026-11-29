@@ -73,6 +73,8 @@ public:
     // How often moving things are redrawn while recording or playing. The
     // requirements cap screen and LED updates at 15 to 20 a second while recording.
     static constexpr uint32_t kFrameMs = 66;
+    // How long the contacts list takes to slide along one place.
+    static constexpr uint32_t kSlideMs = 260;
     // How often the home screen looks again at the contacts list, unread counts
     // and who is asleep, in case the bot changed something.
     static constexpr uint32_t kRefreshMs = 2000;
@@ -168,7 +170,8 @@ private:
     void drawStarting();
     void drawNoContacts();
     void drawHome();
-    void drawSideContact(int step, int16_t x);
+    void drawListItem(int slot, float place, bool decorations);
+    bool sliding() const;
     void drawContact();
     void drawVolume();
     void drawVolumeItem(int16_t x, int16_t radius);
@@ -215,6 +218,10 @@ private:
 
     size_t scroll_ = 0;  // on a contact's screen: messages back from the newest
     bool infoOpen_ = false;  // the details pop-up on a contact's screen
+    // The contacts list sliding after a move: which way (1 the list moved
+    // right, so the new item came in from the right; -1 left) and when it started.
+    int slideDirection_ = 0;
+    uint64_t slideStart_ = 0;
 
     // What the LEDs were last set to, so they're only sent when something changes.
     uint8_t ledMode_ = 0xff;

@@ -300,9 +300,15 @@ M5Canvas* makePhoto(const std::string& path, int16_t radius, bool dimmed) {
 
 }  // namespace
 
+// Each photo is decoded once, at the size of the big photo on the contacts
+// list, and kept. Other sizes (the side contacts, the top bar, the sizes in
+// between while the list slides) are scaled down from it, smoothly. Decoding
+// is the slow part, so it never happens mid-slide.
+constexpr int16_t kPhotoDecodeRadius = 82;
+
 bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t centreY, int16_t radius, bool dimmed) {
     if (radius <= 0) return false;
-    const std::string key = path + "|" + std::to_string(radius) + (dimmed ? "|dim" : "");
+    const std::string key = path + (dimmed ? "|dim" : "");
     struct stat st;
     if (stat(("/sd" + path).c_str(), &st) != 0) return false;
     const int64_t fileSize = st.st_size;
@@ -320,7 +326,7 @@ bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t c
         found = nullptr;
     }
     if (found == nullptr) {
-        M5Canvas* sprite = makePhoto(path, radius, dimmed);
+        M5Canvas* sprite = makePhoto(path, kPhotoDecodeRadius, dimmed);
         if (sprite == nullptr) return false;
         if (oldest->sprite != nullptr) delete static_cast<M5Canvas*>(oldest->sprite);
         oldest->key = key;
@@ -331,7 +337,13 @@ bool Core2Display::drawPhoto(const std::string& path, int16_t centreX, int16_t c
     found->lastUsed = ++photoUses_;
 
     BusLock lock;
-    static_cast<M5Canvas*>(found->sprite)->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+    auto* sprite = static_cast<M5Canvas*>(found->sprite);
+    if (radius == kPhotoDecodeRadius) {
+        sprite->pushSprite(&target(canvas_), centreX - radius, centreY - radius, kTransparent);
+    } else {
+        const float zoom = static_cast<float>(radius) / kPhotoDecodeRadius;
+        sprite->pushRotateZoomWithAA(&target(canvas_), centreX, centreY, 0, zoom, zoom, kTransparent);
+    }
     return true;
 }
 

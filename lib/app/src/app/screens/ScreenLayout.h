@@ -28,11 +28,13 @@ constexpr int16_t kPhotoY = 100;
 constexpr int16_t kPhotoRadius = 82;
 // The name sits in the bottom row, between the two arrows.
 constexpr int16_t kListNameWidth = 160;
-// The previous and next contacts, smaller, either side of the current one, so
-// the child can see where swiping goes. Tapping one moves to it.
-constexpr int16_t kSidePhotoRadius = 34;
-constexpr int16_t kSidePhotoLeftX = 38;
-constexpr int16_t kSidePhotoRightX = 282;
+// The previous and next contacts, smaller, either side of the current one and
+// half off the screen, so the child can see the list carries on and where
+// swiping goes. Tapping one moves to it.
+constexpr int16_t kSidePhotoRadius = 40;
+constexpr int16_t kSidePhotoLeftX = 8;
+constexpr int16_t kSidePhotoRightX = 312;
+constexpr int16_t kSideStep = kSidePhotoRightX - kPhotoX;  // how far one place along the list is
 
 // A contact's screen, laid out like a chat. A bar along the top: back arrow
 // on the left, their name and a small photo on the right. Under it, voice

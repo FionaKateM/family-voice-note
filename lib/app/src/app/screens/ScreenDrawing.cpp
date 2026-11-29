@@ -273,23 +273,39 @@ void Screens::drawPhoto(const Contact& contact, int16_t cx, int16_t cy, int16_t 
                letter, dimmed ? kGrey : kWhite, size);
 }
 
-// A neighbouring contact (step -1 is the previous one, 1 the next), small, at
-// x. A red dot shows they have unread messages; asleep ones are dimmed.
-void Screens::drawSideContact(int step, int16_t x) {
+// One item in the contacts list (a contact, or Volume), `slot` places from the
+// current one (negative: earlier), drawn at `place`: 0 is the middle, 1 and -1
+// the side positions, and anything in between while the list slides. With
+// `decorations`, the badge, Zzz or red dot too.
+void Screens::drawListItem(int slot, float place, bool decorations) {
     Display& d = hw_.display;
     const int count = static_cast<int>(contacts_.size()) + 1;  // + Volume, at the end
     int index = count - 1;
     for (int i = 0; i + 1 < count; ++i) {
         if (contacts_[i].contact.number == currentNumber_) index = i;
     }
-    const int side = ((index + step) % count + count) % count;
-    if (side == count - 1) {
-        drawVolumeItem(x, kSidePhotoRadius);
+    const int item = ((index + slot) % count + count) % count;
+
+    const float away = std::fabs(place) < 1 ? std::fabs(place) : 1;
+    const int16_t x = static_cast<int16_t>(std::lround(kPhotoX + kSideStep * place));
+    const int16_t radius = static_cast<int16_t>(std::lround(kPhotoRadius - (kPhotoRadius - kSidePhotoRadius) * away));
+    if (x + radius < 0 || x - radius > kWidth) return;  // off the screen
+
+    if (item == count - 1) {
+        drawVolumeItem(x, radius);
         return;
     }
-    const ContactView& view = contacts_[side];
-    drawPhoto(view.contact, x, kPhotoY, kSidePhotoRadius, view.asleep);
-    if (view.unread > 0) d.fillCircle(static_cast<int16_t>(x + 24), static_cast<int16_t>(kPhotoY - 24), 8, kRed);
+    const ContactView& view = contacts_[item];
+    if (decorations && slot == 0) {
+        drawContactPhoto(view);  // the big one: photo, Zzz and badge
+        return;
+    }
+    drawPhoto(view.contact, x, kPhotoY, radius, view.asleep);
+    if (decorations && view.unread > 0) {
+        // The red dot on the side nearer the middle, so it's on the screen.
+        const int16_t dotX = static_cast<int16_t>(x + (x < kPhotoX ? 28 : -28));
+        d.fillCircle(dotX, static_cast<int16_t>(kPhotoY - 28), 8, kRed);
+    }
 }
 
 // The Volume item in the list: a speaker in a circle.
@@ -332,13 +348,22 @@ void Screens::drawHome() {
     d.clear();
     d.fillRect(0, 0, kWidth, kHeight, kBackground);
 
-    // The previous and next items, smaller, either side. There's always at
-    // least one contact and the Volume item, so always one either side.
-    drawSideContact(1, kSidePhotoRightX);
-    if (contacts_.size() > 1) drawSideContact(-1, kSidePhotoLeftX);
+    // Sliding: everything starts one place back the way it came from, and moves
+    // to where it belongs. Eased, so it slows down as it arrives.
+    float offset = 0;
+    const bool slide = sliding();
+    if (slide) {
+        const float t = static_cast<float>(hw_.clock.millisSinceBoot() - slideStart_) / kSlideMs;
+        const float eased = 1 - (1 - t) * (1 - t);
+        offset = slideDirection_ * (1 - eased);
+    }
 
-    if (view != nullptr) drawContactPhoto(*view);
-    else drawVolumeItem(kPhotoX, kPhotoRadius);
+    // Furthest first, so the middle one is drawn on top. With one contact,
+    // the list is just them and Volume, so Volume shows on both sides.
+    for (int slot : {-2, 2, -1, 1}) {
+        drawListItem(slot, slot + offset, !slide);
+    }
+    drawListItem(0, offset, !slide);
 
     // The bottom row: move either way (‹ ›), with the name between them, over
     // the middle button that opens it.
