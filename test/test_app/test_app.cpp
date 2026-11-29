@@ -39,9 +39,9 @@ void test_begin_forgets_monitors_from_older_versions() {
 
     TEST_ASSERT_FALSE(hw.settings.has("monitors"));
     TEST_ASSERT_FALSE(hw.settings.has("monitor_mode"));
-    // The admin stays, with copies off.
+    // The admin stays, and hasn't chosen their copies (they'll be asked).
     TEST_ASSERT_TRUE(app.storage().people.isAdmin(111));
-    TEST_ASSERT_TRUE(app.storage().people.copyMode(111) == CopyMode::Off);
+    TEST_ASSERT_TRUE(app.storage().people.copyMode(111) == CopyMode::NotChosen);
     TEST_ASSERT_FALSE(app.storage().people.isAdmin(333));
 }
 

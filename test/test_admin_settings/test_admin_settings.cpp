@@ -25,6 +25,7 @@ using namespace fvb::telegram;
 
 static const long long kAdmin = 1001;
 static const long long kOtherAdmin = 1002;
+static const long long kThirdAdmin = 1003;
 static const long long kContact = 2002;
 static const int64_t kNow = 1790000000;  // Monday 21 September 2026, 14:13 UTC
 
@@ -45,6 +46,7 @@ public:
         }
         if (method == "getMe") return telegramOk(R"({"id":42,"is_bot":true,"first_name":"Box","username":"TestBoxBot"})");
         if (method == "sendMessage") {
+            if (failSending) return networkDown();
             JsonDocument b;
             deserializeJson(b, req.body);
             const long long chat = b["chat_id"].as<long long>();
@@ -65,6 +67,7 @@ public:
     std::deque<std::string> batches;
     long long lastMessageId = 500;
     bool failVoice = false;
+    bool failSending = false;
 };
 
 static FakeHardware* hw;
@@ -103,8 +106,10 @@ void setUp() {
     storage.reset(new Storage(hw->files, hw->settings));
     storage->settings.setChildName("Child");
     storage->settings.setTimezone("Europe/London");
-    storage->people.addAdmin(Person{kAdmin, "Parent"});
-    storage->people.addAdmin(Person{kOtherAdmin, "Alex"});
+    // Both have already chosen their copies, so the box doesn't ask them
+    // (see the copies tests for that).
+    storage->people.addAdmin(Person{kAdmin, "Parent", CopyMode::Off});
+    storage->people.addAdmin(Person{kOtherAdmin, "Alex", CopyMode::Off});
     Contact granny;
     granny.telegramId = kContact;
     granny.name = "Granny";
@@ -434,7 +439,7 @@ void test_keep_messages_and_copies_from_the_menu() {
 
     tap(kAdmin, "My copies");
     TEST_ASSERT_TRUE(contains(lastEdit(), "Your copies of voice notes: Off."));
-    TEST_ASSERT_TRUE(contains(lastEdit(), "Each admin chooses their own."));
+    TEST_ASSERT_TRUE(contains(lastEdit(), "Each admin chooses their own"));
     TEST_ASSERT_TRUE(hasButton("\xE2\x9C\x93 Off"));  // ticked
     tap(kAdmin, "Received only");
     TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::ReceivedOnly);
@@ -515,7 +520,7 @@ void test_removing_a_contact_needs_confirming() {
 }
 
 void test_removing_an_admin_tells_everyone() {
-    storage->people.addAdmin(Person{4004, "Sam"});
+    storage->people.addAdmin(Person{4004, "Sam", CopyMode::All});
     say(kAdmin, "/admins");
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Parent (you)"));
     tap(kAdmin, "Remove an admin");
@@ -791,6 +796,77 @@ void test_describing_seconds() {
     TEST_ASSERT_EQUAL_STRING("1 second", describeSeconds(1).c_str());
 }
 
+// ---------------------------------------------------------------------------
+// Admins who haven't chosen their copies (no default)
+
+// Moves the clock on and lets the bot's timer run, with nothing arriving.
+static void idle() {
+    net->requests.clear();
+    bot->step();
+}
+
+static std::string copiesButton(const std::string& label) {
+    for (const auto& b : lastButtons()) {
+        if (b.first == label) return b.second;
+    }
+    TEST_FAIL_MESSAGE(("no button called " + label).c_str());
+    return "";
+}
+
+void test_admin_who_has_not_chosen_is_asked_once() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});  // like the first admin from setup.txt
+    TEST_ASSERT_TRUE(storage->people.copyMode(kThirdAdmin) == CopyMode::NotChosen);
+    idle();
+    const auto asked = replies(kThirdAdmin);
+    TEST_ASSERT_EQUAL(1, asked.size());
+    TEST_ASSERT_TRUE(contains(asked[0], "You won't get any until you choose."));
+    TEST_ASSERT_TRUE(contains(asked[0], "Which of Child's voice notes would you like a copy of?"));
+    for (const char* label : {"Off", "Sent only", "Received only", "All"}) {
+        TEST_ASSERT_TRUE_MESSAGE(hasButton(label), label);
+    }
+    // Admins who have chosen aren't asked.
+    TEST_ASSERT_EQUAL(0, replies(kAdmin).size());
+
+    // Only once, even if they don't answer, and after a restart.
+    idle();
+    restart();
+    idle();
+    TEST_ASSERT_EQUAL(0, replies(kThirdAdmin).size());
+}
+
+void test_answering_the_copies_question() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});
+    idle();
+    const std::string sentOnly = copiesButton("Sent only");
+    press(kThirdAdmin, sentOnly);
+    TEST_ASSERT_TRUE(storage->people.copyMode(kThirdAdmin) == CopyMode::SentOnly);
+    TEST_ASSERT_EQUAL_STRING(
+        "You'll now get a copy of each voice note Child sends. You can change it any time with /copies.",
+        lastEdit().c_str());
+    TEST_ASSERT_TRUE(storage->people.copyMode(kAdmin) == CopyMode::Off);  // only their own
+}
+
+void test_not_chosen_shows_with_no_tick() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});
+    idle();
+    say(kThirdAdmin, "/copies");
+    TEST_ASSERT_TRUE(contains(lastReply(kThirdAdmin), "Your copies of voice notes: Not chosen yet."));
+    for (const auto& b : lastButtons()) TEST_ASSERT_FALSE(contains(b.first, "\xE2\x9C\x93"));
+    say(kThirdAdmin, "/copies all");
+    TEST_ASSERT_TRUE(storage->people.copyMode(kThirdAdmin) == CopyMode::All);
+}
+
+void test_asking_waits_until_telegram_can_be_reached() {
+    storage->people.addAdmin(Person{kThirdAdmin, "Sam"});
+    net->failSending = true;
+    idle();
+    TEST_ASSERT_FALSE(storage->people.admins()[2].askedAboutCopies);
+    net->failSending = false;
+    idle();
+    TEST_ASSERT_EQUAL(1, replies(kThirdAdmin).size());
+    TEST_ASSERT_TRUE(storage->people.admins()[2].askedAboutCopies);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_settings_menu_is_for_admins_only);
@@ -828,5 +904,9 @@ int main() {
     RUN_TEST(test_only_admins_can_answer);
     RUN_TEST(test_reading_typed_times);
     RUN_TEST(test_describing_seconds);
+    RUN_TEST(test_admin_who_has_not_chosen_is_asked_once);
+    RUN_TEST(test_answering_the_copies_question);
+    RUN_TEST(test_not_chosen_shows_with_no_tick);
+    RUN_TEST(test_asking_waits_until_telegram_can_be_reached);
     return UNITY_END();
 }

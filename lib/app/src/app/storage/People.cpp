@@ -43,10 +43,13 @@ bool copyWanted(CopyMode mode, bool sent) {
     return mode == CopyMode::All || (sent && mode == CopyMode::SentOnly) || (!sent && mode == CopyMode::ReceivedOnly);
 }
 
+bool getsCopies(CopyMode mode) { return copyWanted(mode, true) || copyWanted(mode, false); }
+
 // ---- Admins ----
 
-// One line per person: Telegram ID, name, copies. Lines saved before admins
-// had their own copies setting have no third field, and start at off.
+// One line per person: Telegram ID, name, copies, asked about copies (0 or 1).
+// Lines saved before admins had their own copies setting have only the first
+// two, and read as not chosen and not asked.
 std::vector<Person> People::loadPeople(const char* key) const {
     std::vector<Person> people;
     for (const auto& line : text::splitLines(store_.getString(key))) {
@@ -55,9 +58,10 @@ std::vector<Person> People::loadPeople(const char* key) const {
         if (f.empty() || !text::parseInt(f[0], p.telegramId) || p.telegramId == 0) continue;
         if (f.size() > 1) p.name = f[1];
         int64_t copies = 0;
-        if (f.size() > 2 && text::parseInt(f[2], copies) && copies >= 0 && copies <= 3) {
+        if (f.size() > 2 && text::parseInt(f[2], copies) && copies >= 0 && copies <= 4) {
             p.copies = static_cast<CopyMode>(copies);
         }
+        p.askedAboutCopies = f.size() > 3 && f[3] == "1";
         people.push_back(p);
     }
     return people;
@@ -66,7 +70,8 @@ std::vector<Person> People::loadPeople(const char* key) const {
 bool People::savePeople(const char* key, const std::vector<Person>& people) {
     std::string out;
     for (const auto& p : people) {
-        out += text::joinFields({std::to_string(p.telegramId), p.name, std::to_string(static_cast<int>(p.copies))}) +
+        out += text::joinFields({std::to_string(p.telegramId), p.name, std::to_string(static_cast<int>(p.copies)),
+                                 p.askedAboutCopies ? "1" : "0"}) +
                "\n";
     }
     return store_.setString(key, out);
@@ -115,7 +120,7 @@ CopyMode People::copyMode(int64_t telegramId) const {
     for (const auto& p : admins()) {
         if (p.telegramId == telegramId) return p.copies;
     }
-    return CopyMode::Off;
+    return CopyMode::NotChosen;
 }
 
 bool People::setCopyMode(int64_t telegramId, CopyMode mode) {
@@ -123,6 +128,17 @@ bool People::setCopyMode(int64_t telegramId, CopyMode mode) {
     for (auto& p : list) {
         if (p.telegramId == telegramId) {
             p.copies = mode;
+            return savePeople(kAdmins, list);
+        }
+    }
+    return false;
+}
+
+bool People::setAskedAboutCopies(int64_t telegramId) {
+    auto list = admins();
+    for (auto& p : list) {
+        if (p.telegramId == telegramId) {
+            p.askedAboutCopies = true;
             return savePeople(kAdmins, list);
         }
     }

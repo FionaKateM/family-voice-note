@@ -9,18 +9,24 @@
 namespace fvb {
 
 // Which of the child's voice notes an admin gets a copy of. Each admin
-// chooses their own. Saved as a number, so never change these.
-enum class CopyMode : uint8_t { Off = 0, SentOnly = 1, ReceivedOnly = 2, All = 3 };
+// chooses their own, and there's no default: NotChosen until they do, and
+// they get no copies until then. Saved as a number, so never change these.
+enum class CopyMode : uint8_t { Off = 0, SentOnly = 1, ReceivedOnly = 2, All = 3, NotChosen = 4 };
 
 // True if an admin with this setting wants a copy of a voice note the child
 // sent (`sent`) or received.
 bool copyWanted(CopyMode mode, bool sent);
+// True if they get copies of anything at all.
+bool getsCopies(CopyMode mode);
 
 // An admin.
 struct Person {
     int64_t telegramId = 0;
     std::string name;  // their Telegram first name; may be empty until they first message the bot
-    CopyMode copies = CopyMode::Off;  // which voice notes they get a copy of
+    CopyMode copies = CopyMode::NotChosen;  // which voice notes they get a copy of
+    // Whether the box has asked them to choose, for an admin who didn't
+    // choose during setup (the first admin, and admins from older versions).
+    bool askedAboutCopies = false;
 };
 
 // An approved family member who appears on the box.
@@ -58,10 +64,12 @@ public:
     // Adds, or updates the name if already an admin (keeping their copies
     // setting). False if the list is full.
     bool addAdmin(const Person& person);
-    // Off for anyone who isn't an admin.
+    // NotChosen for anyone who isn't an admin.
     CopyMode copyMode(int64_t telegramId) const;
     // False if they aren't an admin.
     bool setCopyMode(int64_t telegramId, CopyMode mode);
+    // Notes that an admin has been asked to choose. False if they aren't an admin.
+    bool setAskedAboutCopies(int64_t telegramId);
     // False if they aren't an admin, or if they're the last one (the last admin can't be removed).
     bool removeAdmin(int64_t telegramId);
 

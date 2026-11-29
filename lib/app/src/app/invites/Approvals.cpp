@@ -9,6 +9,7 @@
 
 #include "app/bot/Pickers.h"
 #include "app/invites/InviteFlows.h"
+#include "app/settings/Copies.h"
 #include "app/storage/Paths.h"
 #include "app/storage/TextRecord.h"
 
@@ -276,10 +277,14 @@ void InviteFlows::decideJoin(Context& ctx, PendingApproval& request, bool yes) {
                     ctx.popup("The box already has the most admins it can hold. Remove one first.");
                     return;
                 }
-                added = people.addAdmin(Person{request.userId, request.details.name});
-                welcome = "You're now an admin of " + child + "'s box. Send /help to see what you can do.\n\n"
-                          "You don't get copies of " + child + "'s voice notes to start with. To choose which ones "
-                          "you get, send /copies.";
+                added = people.addAdmin(Person{request.userId, request.details.name, request.copies});
+                welcome = "You're now an admin of " + child + "'s box. Send /help to see what you can do.";
+                // A request from before admins chose during setup has no
+                // choice: they're asked separately (AdminSettings).
+                if (request.copies != CopyMode::NotChosen) {
+                    welcome += "\n\nCopies of " + child + "'s voice notes: " + copies::label(request.copies) +
+                               ". To change it, send /copies.";
+                }
                 break;
         }
         if (!added) {

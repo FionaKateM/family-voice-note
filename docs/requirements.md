@@ -230,8 +230,9 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
 
 - `/addadmin` gives an invite link, then a short setup, then approval by an existing admin. Requests run out like contacts' (see "Reminders and running out" above).
 - They're told what admins can do, including choosing to get copies of voice notes, and tap [Join] or [No thanks].
+- After Join, they choose which of the child's voice notes they'd like copies of: [Off] [Sent only] [Received only] [All]. There's no default, and nothing is sent to the other admins until they've chosen. Typing instead of tapping gets "Tap one of the buttons above, or send /cancel to stop."
 - Their name on the box is their Telegram first name.
-- When a new admin is approved, every admin's approval message changes to "[Name] is now an admin, approved by [Admin]." The new admin starts with copies off, and their welcome message says to send `/copies` to choose.
+- When a new admin is approved, every admin's approval message changes to "[Name] is now an admin, approved by [Admin]." The new admin's welcome message says what they chose for copies, and that `/copies` changes it.
 - An existing contact can accept an admin invite and be both.
 - There's no `/addmonitor`. Monitor invite links and requests saved by older versions are dropped: a monitor link that someone taps gets no reply, like a made-up link.
 
@@ -243,7 +244,11 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
 
 ## 11. Copies of voice notes (BCC)
 
-- Only admins can get copies. Each admin chooses their own setting: Off, Sent only (the ones the child sends), Received only (the ones the child receives), or All. It starts at Off, for new admins and for every admin when this changed. (Decided 29 Nov 2026; before then there was a separate monitor role and one setting for the whole box.)
+- Only admins can get copies. Each admin chooses their own setting: Off, Sent only (the ones the child sends), Received only (the ones the child receives), or All. (Decided 29 Nov 2026; before then there was a separate monitor role and one setting for the whole box.)
+- There's no default. Each admin chooses:
+  - New admins choose during invite setup, after Join (section 10).
+  - Admins who never went through invite setup (the first admin from the setup file, and admins already on the box from before this change) are asked once in Telegram, as soon as the box is connected: "Admins of [Child]'s box can get copies of [Child]'s voice notes. You won't get any until you choose." with the four choices as buttons. If the message can't be sent (the box is offline), it tries again later. It's asked once, whether or not they answer.
+  - Until an admin chooses, they get no copies. "My copies" shows "Not chosen yet", with nothing ticked.
 - An admin sets it with `/copies off`, `/copies sent`, `/copies received` or `/copies all`, which changes it for the admin who sends it, or with "My copies" in `/settings`, which shows their own setting with a tick. Nobody can change another admin's setting.
 - Each copy is labelled with who it's from and to, e.g. "[Child] to Granny, 14:32".
   - The time is when the voice note was sent, in the box's own timezone. It's left off until the clock is set and the timezone confirmed.
@@ -251,7 +256,7 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
   - Copies wait and retry like everything else if the box is offline. A copy waiting for someone who has since stopped being an admin, or has turned their copies off, isn't sent. (Ticket 1.7.)
 - Copies reuse Telegram's stored copy of the audio (`file_id`), so nothing is uploaded twice.
 - Contacts are told during setup that the child's parents can hear voice notes to and from them (section 10), whatever the admins have chosen.
-- Anything saved by older versions: monitors who weren't admins are dropped, and the old box-wide setting is deleted when the box starts. Admins who were also monitors stay admins, with copies off.
+- Anything saved by older versions: monitors who weren't admins are dropped, and the old box-wide setting is deleted when the box starts. Admins who were also monitors stay admins, and are asked to choose like any other admin who hasn't. An admin request that was already waiting for approval has no choice saved, so that admin is asked once they're approved.
 
 ## 12. Admin settings
 
@@ -264,7 +269,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | Contacts | List, add (invite), remove | |
-| My copies | Which voice notes this admin gets a copy of: Off, Sent only, Received only or All. Each admin has their own (section 11) | Off |
+| My copies | Which voice notes this admin gets a copy of: Off, Sent only, Received only or All. Each admin has their own (section 11) | None: each admin chooses |
 | Admins | List, add (invite), remove | First admin from setup file |
 | Quiet hours | Child's do not disturb hours | 19:00 to 07:00 |
 | Timezone | Confirm or change the device's timezone | Guessed at setup |

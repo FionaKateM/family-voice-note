@@ -12,14 +12,17 @@ constexpr const char* kNextId = "pending_next";
 // Lines from before ticket 2.9 have no version marker and 10 fixed fields.
 constexpr size_t kOldFixedFields = 10;
 constexpr const char* kVersion2 = "v2";
-constexpr size_t kFixedFields = 15;
+constexpr size_t kFixedFields2 = 15;
+// Since admins choose their copies during setup: v2 plus the copies choice.
+constexpr const char* kVersion3 = "v3";
+constexpr size_t kFixedFields3 = 16;
 
-// One line per request: "v2", id, role, kind, user, Telegram name, created,
+// One line per request: "v3", id, role, kind, user, Telegram name, created,
 // reminded, contact number, contact name, timezone, sleep start, sleep end,
-// photo file ID, photo on card (0 or 1), then (chat, message, is photo) for
-// each admin message.
+// photo file ID, photo on card (0 or 1), copies, then (chat, message, is
+// photo) for each admin message. "v2" lines are the same without copies.
 std::string encode(const PendingApproval& p) {
-    std::vector<std::string> f = {kVersion2,
+    std::vector<std::string> f = {kVersion3,
                                   std::to_string(p.id),
                                   std::to_string(static_cast<int>(p.role)),
                                   std::to_string(static_cast<int>(p.kind)),
@@ -33,7 +36,8 @@ std::string encode(const PendingApproval& p) {
                                   std::to_string(p.details.sleepStart),
                                   std::to_string(p.details.sleepEnd),
                                   p.photoFileId,
-                                  p.hasPhoto ? "1" : "0"};
+                                  p.hasPhoto ? "1" : "0",
+                                  std::to_string(static_cast<int>(p.copies))};
     for (const auto& m : p.adminMessages) {
         f.push_back(std::to_string(m.chatId));
         f.push_back(std::to_string(m.messageId));
@@ -79,8 +83,9 @@ bool decodeOld(const std::vector<std::string>& f, PendingApproval& p) {
 bool decode(const std::string& line, PendingApproval& p) {
     const auto f = text::splitFields(line);
     if (f.empty()) return false;
-    if (f[0] != kVersion2) return decodeOld(f, p);
-    if (f.size() < kFixedFields || (f.size() - kFixedFields) % 3 != 0) return false;
+    if (f[0] != kVersion2 && f[0] != kVersion3) return decodeOld(f, p);
+    const size_t fixed = f[0] == kVersion3 ? kFixedFields3 : kFixedFields2;
+    if (f.size() < fixed || (f.size() - fixed) % 3 != 0) return false;
     uint64_t id = 0, number = 0;
     int64_t role = 0, kind = 0, sleepStart = 0, sleepEnd = 0;
     if (!text::parseUint(f[1], id) || id == 0 || !text::parseInt(f[2], role) || !isInviteRole(role) ||
@@ -103,8 +108,11 @@ bool decode(const std::string& line, PendingApproval& p) {
     p.details.sleepEnd = static_cast<uint16_t>(sleepEnd);
     p.photoFileId = f[13];
     p.hasPhoto = f[14] == "1";
+    int64_t copies = static_cast<int64_t>(CopyMode::NotChosen);
+    if (fixed == kFixedFields3 && (!text::parseInt(f[15], copies) || copies < 0 || copies > 4)) return false;
+    p.copies = static_cast<CopyMode>(copies);
     p.adminMessages.clear();
-    for (size_t i = kFixedFields; i + 2 < f.size(); i += 3) {
+    for (size_t i = fixed; i + 2 < f.size(); i += 3) {
         PendingApproval::AdminMessage m;
         m.isPhoto = f[i + 2] == "1";
         if (text::parseInt(f[i], m.chatId) && text::parseInt(f[i + 1], m.messageId)) p.adminMessages.push_back(m);

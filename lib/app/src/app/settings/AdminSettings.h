@@ -21,7 +21,9 @@ namespace fvb {
 //   /contacts                list, invite, remove
 //   /admins                  list, invite, remove
 //   /copies [mode]           which voice notes this admin gets a copy of
-//                            (off, sent, received or all); each admin has their own
+//                            (off, sent, received or all); each admin has their own,
+//                            with no default. Admins who haven't chosen are
+//                            asked once, in Telegram, when the box is connected.
 //   /quiethours [from to]    e.g. /quiethours 19:00 07:00, or /quiethours off
 //   /timezone [country]      e.g. /timezone France
 //   /volume [percent]        voice volume
@@ -76,6 +78,10 @@ private:
     std::string setTimezone(const std::string& zone);
 
     void sendLastDeleted(Context& ctx);
+    // Asks every admin who hasn't chosen their copies, and hasn't been asked
+    // yet. Runs from the bot's timer.
+    void askAboutCopies(Context& ctx);
+    void onCopiesButton(Context& ctx, const std::string& data);
     // A direct command with no argument (or one it couldn't use): opens that
     // part of the menu.
     void open(Context& ctx, const std::string& page, const std::string& typed = "");

@@ -7,6 +7,7 @@
 #include "app/Version.h"
 #include "app/audio/Volume.h"
 #include "app/bot/Pickers.h"
+#include "app/settings/Copies.h"
 #include "app/storage/TextRecord.h"
 #include "app/time/TimeChecks.h"
 #include "app/time/TimeZones.h"
@@ -22,6 +23,8 @@ namespace {
 const char* kUseButtons = "Tap one of the buttons above, or send /cancel to stop.";
 const char* kButtonGone = "This button no longer works.";
 const char* kBack = "\xE2\x86\x90 Back";      // ← Back
+// Buttons on the question sent to admins who haven't chosen their copies.
+constexpr const char* kCopiesPrefix = "copies";
 const char* kTick = "\xE2\x9C\x93 ";           // ✓
 const char* kEnDash = " \xE2\x80\x93 ";        // –
 
@@ -89,25 +92,6 @@ std::string recordingLabel(uint32_t seconds) {
     return std::to_string(seconds / 60) + " min";
 }
 
-const char* copyModeText(CopyMode mode) {
-    switch (mode) {
-        case CopyMode::Off: return "Off";
-        case CopyMode::SentOnly: return "Sent only";
-        case CopyMode::ReceivedOnly: return "Received only";
-        case CopyMode::All: return "All";
-    }
-    return "Off";
-}
-
-bool parseCopyMode(const std::string& typed, CopyMode& out) {
-    const std::string w = lower(text::trim(typed));
-    if (w == "off" || w == "none") out = CopyMode::Off;
-    else if (w == "sent" || w == "sent only") out = CopyMode::SentOnly;
-    else if (w == "received" || w == "received only") out = CopyMode::ReceivedOnly;
-    else if (w == "all" || w == "both") out = CopyMode::All;
-    else return false;
-    return true;
-}
 
 std::string personName(const Person& p) { return p.name.empty() ? "Someone with no name yet" : p.name; }
 
@@ -468,15 +452,13 @@ private:
             std::vector<InlineButton> buttons;
             for (int m = 0; m <= 3; ++m) {
                 const CopyMode mode = static_cast<CopyMode>(m);
-                buttons.push_back(ctx.button(std::string(mode == current ? kTick : "") + copyModeText(mode),
+                buttons.push_back(ctx.button(std::string(mode == current ? kTick : "") + copies::label(mode),
                                              "copy:" + std::to_string(m)));
             }
             k = inRows(buttons, 2);
             k.push_back({back});
-            return std::string("Your copies of voice notes: ") + copyModeText(current) +
-                   ".\n\nWhich of " + child() + "'s voice notes would you like a copy of?\n\nSent only: the ones " +
-                   child() + " sends.\nReceived only: the ones " + child() + " receives.\nAll: both.\n\n"
-                   "Each admin chooses their own. You never get a copy of a voice note between " + child() + " and you.";
+            return std::string("Your copies of voice notes: ") + copies::label(current) + ".\n\n" +
+                   copies::question(child());
         }
         if (page == "admins") {
             const auto admins = people.admins();
@@ -640,12 +622,16 @@ AdminSettings::AdminSettings(Bot& bot, Storage& storage, InviteFlows& invites, F
                     [this](Context& ctx, const std::string&) { open(ctx, "contacts"); });
     bot_.addCommand("admins", Roles::kAdmin, "",
                     [this](Context& ctx, const std::string&) { open(ctx, "admins"); });
+    // Admins who haven't chosen their copies are asked, once, when the box is
+    // connected. The buttons work for whoever presses them.
+    bot_.addTimer([this](Context& ctx) { askAboutCopies(ctx); });
+    bot_.addButtons(kCopiesPrefix, Roles::kAdmin, [this](Context& ctx, const std::string& data) { onCopiesButton(ctx, data); });
     // Sets it for the admin who sends it.
     bot_.addCommand("copies", Roles::kAdmin, "",
                     [this](Context& ctx, const std::string& arg) {
                         CopyMode mode;
                         if (arg.empty()) return open(ctx, "copies");
-                        if (!parseCopyMode(arg, mode)) {
+                        if (!copies::parse(arg, mode)) {
                             ctx.reply("Send /copies off, /copies sent, /copies received or /copies all.");
                             return;
                         }
@@ -775,15 +761,48 @@ std::string AdminSettings::setKeepDays(uint32_t days) {
 }
 
 std::string AdminSettings::setCopyMode(int64_t admin, CopyMode mode) {
-    if (!storage_.people.setCopyMode(admin, mode)) return "";
+    if (mode == CopyMode::NotChosen || !storage_.people.setCopyMode(admin, mode)) return "";
+    return copies::confirmation(storage_.settings.childName(), mode);
+}
+
+// ---------------------------------------------------------------------------
+// Asking admins who haven't chosen their copies
+
+void AdminSettings::askAboutCopies(Context& ctx) {
     const std::string child = storage_.settings.childName();
-    switch (mode) {
-        case CopyMode::Off: return "You won't get copies of " + child + "'s voice notes.";
-        case CopyMode::SentOnly: return "You'll now get a copy of each voice note " + child + " sends.";
-        case CopyMode::ReceivedOnly: return "You'll now get a copy of each voice note " + child + " receives.";
-        case CopyMode::All: return "You'll now get a copy of all of " + child + "'s voice notes.";
+    for (const auto& admin : storage_.people.admins()) {
+        if (admin.copies != CopyMode::NotChosen || admin.askedAboutCopies) continue;
+        std::vector<InlineButton> buttons;
+        for (int m = 0; m <= 3; ++m) {
+            const CopyMode mode = static_cast<CopyMode>(m);
+            buttons.push_back(InlineButton{copies::label(mode), std::string(kCopiesPrefix) + ":" + std::to_string(m)});
+        }
+        const InlineKeyboard keyboard = inRows(buttons, 2);
+        // There's no default: they get no copies until they choose.
+        const std::string ask = "Admins of " + child + "'s box can get copies of " + child +
+                                "'s voice notes. You won't get any until you choose.\n\n" + copies::question(child);
+        if (!ctx.telegram().sendMessage(admin.telegramId, ask, &keyboard)) {
+            ctx.log().warning("Couldn't ask an admin about copies; will try again");
+            return;  // probably offline: try again next time
+        }
+        storage_.people.setAskedAboutCopies(admin.telegramId);
+        ctx.log().info("Asked an admin which voice notes they'd like copies of");
     }
-    return "";
+}
+
+void AdminSettings::onCopiesButton(Context& ctx, const std::string& data) {
+    uint64_t n = 0;
+    if (!text::parseUint(data, n) || n > 3) {
+        ctx.popup("This button no longer works.");
+        return;
+    }
+    const std::string done = setCopyMode(ctx.sender().userId, static_cast<CopyMode>(n));
+    if (done.empty()) {
+        ctx.popup("Sorry, I couldn't save that. Try again in a minute.");
+        return;
+    }
+    ctx.editButtonMessage(done + " You can change it any time with /copies.");
+    ctx.popup("Saved");
 }
 
 std::string AdminSettings::setTimezone(const std::string& zone) {

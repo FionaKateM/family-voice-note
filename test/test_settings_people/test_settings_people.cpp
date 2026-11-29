@@ -167,8 +167,9 @@ void test_each_admin_has_their_own_copies_setting() {
     People p(store);
     p.addAdmin({111, "Parent"});
     p.addAdmin({222, "Other parent"});
-    // Off to start with.
-    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::Off);
+    // No default: not chosen until they do.
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::NotChosen);
+    TEST_ASSERT_FALSE(getsCopies(CopyMode::NotChosen));
     TEST_ASSERT_TRUE(p.setCopyMode(111, CopyMode::SentOnly));
     TEST_ASSERT_TRUE(p.setCopyMode(222, CopyMode::All));
     TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::SentOnly);
@@ -180,10 +181,16 @@ void test_each_admin_has_their_own_copies_setting() {
     TEST_ASSERT_EQUAL_STRING("Mum", again.admins()[0].name.c_str());
     // Not for anyone else.
     TEST_ASSERT_FALSE(p.setCopyMode(333, CopyMode::All));
-    TEST_ASSERT_TRUE(p.copyMode(333) == CopyMode::Off);
+    TEST_ASSERT_TRUE(p.copyMode(333) == CopyMode::NotChosen);
     // A removed admin's setting goes with them.
     p.removeAdmin(222);
-    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::Off);
+    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::NotChosen);
+    // Being asked is remembered, and kept with the setting.
+    TEST_ASSERT_FALSE(p.admins()[0].askedAboutCopies);
+    TEST_ASSERT_TRUE(p.setAskedAboutCopies(111));
+    TEST_ASSERT_TRUE(People(store).admins()[0].askedAboutCopies);
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::SentOnly);
+    TEST_ASSERT_FALSE(p.setAskedAboutCopies(333));
 }
 
 void test_copy_wanted() {
@@ -195,16 +202,19 @@ void test_copy_wanted() {
     TEST_ASSERT_TRUE(copyWanted(CopyMode::ReceivedOnly, false));
     TEST_ASSERT_TRUE(copyWanted(CopyMode::All, true));
     TEST_ASSERT_TRUE(copyWanted(CopyMode::All, false));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::NotChosen, true));
+    TEST_ASSERT_FALSE(copyWanted(CopyMode::NotChosen, false));
 }
 
-void test_admins_saved_by_older_versions_start_with_copies_off() {
+void test_admins_saved_by_older_versions_have_not_chosen() {
     FakeSettingsStore store;
     store.values["admins"] = "111\tParent\n222\tOther parent\n";  // no copies field
     store.values["monitors"] = "111\tParent\n333\tGuardian\n";
     People p(store);
     TEST_ASSERT_EQUAL(2, p.admins().size());
-    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::Off);
-    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::Off);
+    TEST_ASSERT_TRUE(p.copyMode(111) == CopyMode::NotChosen);
+    TEST_ASSERT_TRUE(p.copyMode(222) == CopyMode::NotChosen);
+    TEST_ASSERT_FALSE(p.admins()[0].askedAboutCopies);
     // Monitors are dropped; admins who were also monitors stay admins.
     p.forgetOldMonitors();
     TEST_ASSERT_FALSE(store.has("monitors"));
@@ -399,7 +409,7 @@ int main(int, char**) {
     RUN_TEST(test_admin_list_is_capped);
     RUN_TEST(test_each_admin_has_their_own_copies_setting);
     RUN_TEST(test_copy_wanted);
-    RUN_TEST(test_admins_saved_by_older_versions_start_with_copies_off);
+    RUN_TEST(test_admins_saved_by_older_versions_have_not_chosen);
     RUN_TEST(test_big_telegram_ids_survive);
     RUN_TEST(test_contacts_get_numbers_in_order);
     RUN_TEST(test_contact_numbers_are_never_reused);

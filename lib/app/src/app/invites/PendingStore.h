@@ -45,6 +45,8 @@ struct PendingApproval {
     bool hasPhoto = false;
     // For a name or photo change: the box's number for the contact.
     uint32_t contactNumber = 0;
+    // Admins only: which voice notes they chose to get copies of during setup.
+    CopyMode copies = CopyMode::NotChosen;
 
     std::vector<AdminMessage> adminMessages;
 

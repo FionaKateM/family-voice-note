@@ -160,7 +160,7 @@ uint32_t Messaging::prepare(Task& task) {
                 break;
             case Job::Kind::Copy:
                 // Not if they've stopped being an admin, or turned their copies off.
-                stillWanted = storage_.people.copyMode(job.chatId) != CopyMode::Off;
+                stillWanted = getsCopies(storage_.people.copyMode(job.chatId));
                 task.chatId = job.chatId;
                 break;
             case Job::Kind::Notice:

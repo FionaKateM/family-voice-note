@@ -795,17 +795,47 @@ void test_admin_invite_and_welcome() {
     openLink(kGranny, code);
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "choose to get copies of Child's voice notes"));
     tap(kGranny, "Join");
+    // They choose their copies before anyone is asked to approve them. There's no default.
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Which of Child's voice notes would you like a copy of?"));
+    TEST_ASSERT_EQUAL(4, lastButtons().size());
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    const std::string receivedOnly = buttonNamed("Received only");
+    say(kGranny, "all please");
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Tap one of the buttons above"));
+
+    press(kGranny, receivedOnly);
+    TEST_ASSERT_TRUE(contains(lastEdit(), "\xE2\x9C\x93 Received only"));
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Pat Example (@patexample) wants to be an admin"));
+    TEST_ASSERT_TRUE(flows->pending().all()[0].copies == CopyMode::ReceivedOnly);
+
+    // The choice survives a restart while waiting.
+    restart();
     press(kAdmin, "approve:" + std::to_string(pendingId()) + ":y");
-    // New admins start with copies off, and are told how to change it.
-    TEST_ASSERT_TRUE(storage->people.copyMode(kGranny) == CopyMode::Off);
-    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "You don't get copies of Child's voice notes to start with."));
-    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "/copies"));
+    TEST_ASSERT_TRUE(storage->people.copyMode(kGranny) == CopyMode::ReceivedOnly);
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "Copies of Child's voice notes: Received only. To change it, send /copies."));
+}
+
+void test_admin_choice_can_only_be_made_once() {
+    openLink(kGranny, makeInvite("/addadmin"));
+    tap(kGranny, "Join");
+    const std::string all = buttonNamed("All");
+    const std::string off = buttonNamed("Off");
+    press(kGranny, all);
+    TEST_ASSERT_EQUAL(1, flows->pending().all().size());
+    // The setup has finished, so the other buttons do nothing.
+    press(kGranny, off);
+    TEST_ASSERT_TRUE(flows->pending().all()[0].copies == CopyMode::All);
+}
+
+// Opens an admin invite, taps Join and chooses their copies.
+static void joinAsAdmin(long long who, const std::string& copies = "Off") {
+    openLink(who, makeInvite("/addadmin"));
+    tap(who, "Join");
+    tap(who, copies);
 }
 
 void test_admin_setup_and_approval_tells_all_admins() {
-    openLink(kGranny, makeInvite("/addadmin"));
-    tap(kGranny, "Join");
+    joinAsAdmin(kGranny);
     press(kOtherAdmin, "approve:" + std::to_string(pendingId()) + ":y");
     TEST_ASSERT_TRUE(storage->people.isAdmin(kGranny));
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "You're now an admin"));
@@ -828,8 +858,7 @@ void test_no_thanks_ends_admin_setup() {
 }
 
 void test_a_contact_can_also_become_an_admin() {
-    openLink(kContact, makeInvite("/addadmin"));
-    tap(kContact, "Join");
+    joinAsAdmin(kContact);
     press(kAdmin, "approve:" + std::to_string(pendingId()) + ":y");
     TEST_ASSERT_TRUE(storage->people.isAdmin(kContact));
     TEST_ASSERT_TRUE(storage->people.isContact(kContact));
@@ -1548,8 +1577,7 @@ void test_waiting_from_before_the_clock_was_set_counts_from_when_it_is() {
 }
 
 void test_admin_requests_are_reminded_and_run_out() {
-    openLink(kGranny, makeInvite("/addadmin"));
-    tap(kGranny, "Join");
+    joinAsAdmin(kGranny, "All");
     const uint32_t id = pendingId();
 
     later(6 * kDay);
@@ -1631,6 +1659,27 @@ void test_pending_store_changes_and_old_lines() {
     TEST_ASSERT_EQUAL(12, out.adminMessages[1].messageId);
     TEST_ASSERT_FALSE(out.adminMessages[1].isPhoto);
     TEST_ASSERT_FALSE(out.hasPhoto);
+    TEST_ASSERT_TRUE(out.copies == CopyMode::NotChosen);
+
+    // An admin's copies choice is kept.
+    PendingApproval admin;
+    admin.role = InviteRole::Admin;
+    admin.userId = 9;
+    admin.copies = CopyMode::SentOnly;
+    const uint32_t adminId = pending.save(admin);
+    TEST_ASSERT_TRUE(pending.find(adminId, out));
+    TEST_ASSERT_TRUE(out.copies == CopyMode::SentOnly);
+
+    // A "v2" line, saved before admins chose during setup, reads as not chosen.
+    FakeSettingsStore v2Store;
+    v2Store.setString("pending", text::joinFields({"v2", "8", "3", "0", "9", "Pat", "1790000000", "0", "0", "Pat", "",
+                                                   "1260", "540", "", "0", "1001", "11", "0"}) +
+                                     "\n");
+    PendingStore v2(v2Store);
+    TEST_ASSERT_TRUE(v2.find(8, out));
+    TEST_ASSERT_TRUE(out.role == InviteRole::Admin);
+    TEST_ASSERT_TRUE(out.copies == CopyMode::NotChosen);
+    TEST_ASSERT_EQUAL(1, out.adminMessages.size());
 }
 
 int main() {
@@ -1666,6 +1715,7 @@ int main() {
     RUN_TEST(test_there_are_no_monitor_invites);
     RUN_TEST(test_monitor_invites_and_requests_from_older_versions_are_dropped);
     RUN_TEST(test_admin_invite_and_welcome);
+    RUN_TEST(test_admin_choice_can_only_be_made_once);
     RUN_TEST(test_admin_setup_and_approval_tells_all_admins);
     RUN_TEST(test_no_thanks_ends_admin_setup);
     RUN_TEST(test_a_contact_can_also_become_an_admin);
