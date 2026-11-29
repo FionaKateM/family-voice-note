@@ -54,6 +54,29 @@ void centredText(Display& d, int16_t centreX, int16_t y, const std::string& text
     d.drawText(static_cast<int16_t>(centreX - d.textWidth(text, size) / 2), y, text, colour, size);
 }
 
+// Text cut down to fit `maxWidth`: at `size` if it fits, otherwise one size
+// smaller, otherwise cut short with "..". `size` is set to the size to draw it
+// at. Long names on small screens.
+std::string fitted(Display& d, const std::string& text, int16_t maxWidth, uint8_t& size) {
+    if (d.textWidth(text, size) <= maxWidth) return text;
+    if (size > 1) --size;
+    if (d.textWidth(text, size) <= maxWidth) return text;
+    std::string cut = text;
+    while (!cut.empty()) {
+        // Drop one character from the end (all of its bytes, if it's not plain ASCII).
+        do {
+            cut.pop_back();
+        } while (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xC0) == 0x80);
+        if (!cut.empty()) {
+            const unsigned char last = static_cast<unsigned char>(cut.back());
+            if (last >= 0xC0) cut.pop_back();  // a lead byte left on its own
+        }
+        while (!cut.empty() && cut.back() == ' ') cut.pop_back();
+        if (d.textWidth(cut + "..", size) <= maxWidth) return cut + "..";
+    }
+    return "..";
+}
+
 // Pointing right if `right`, otherwise left. Centred on (cx, cy) by its width,
 // then nudged a little towards the point: the point end is mostly empty, so
 // exactly centred looks too far back. Draw it at the circle's centre, with no
@@ -284,15 +307,15 @@ void Screens::drawContactPhoto(const ContactView& view) {
     // Asleep: the photo is dimmed and "Zzz" rises from its top left corner,
     // each letter bigger than the last.
     if (view.asleep) {
-        d.drawText(kPhotoX - 76, kPhotoY - 34, "z", kWhite, 2);
-        d.drawText(kPhotoX - 64, kPhotoY - 56, "z", kWhite, 3);
-        d.drawText(kPhotoX - 48, kPhotoY - 86, "Z", kWhite, 4);
+        d.drawText(kPhotoX - 96, kPhotoY - 46, "z", kWhite, 2);
+        d.drawText(kPhotoX - 82, kPhotoY - 72, "z", kWhite, 3);
+        d.drawText(kPhotoX - 62, kPhotoY - 100, "Z", kWhite, 4);
     }
 
     // Unread badge, top right of the photo.
     if (view.unread > 0) {
-        const int16_t bx = kPhotoX + 50;
-        const int16_t by = kPhotoY - 50;
+        const int16_t bx = kPhotoX + kPhotoRadius * 72 / 100;
+        const int16_t by = kPhotoY - kPhotoRadius * 72 / 100;
         d.fillCircle(bx, by, 18, kRed);
         const std::string count = view.unread > 9 ? "9+" : std::to_string(view.unread);
         d.drawText(static_cast<int16_t>(bx - d.textWidth(count, 2) / 2), static_cast<int16_t>(by - d.textHeight(2) / 2),
@@ -314,20 +337,16 @@ void Screens::drawHome() {
     drawSideContact(1, kSidePhotoRightX);
     if (contacts_.size() > 1) drawSideContact(-1, kSidePhotoLeftX);
 
-    if (view != nullptr) {
-        drawContactPhoto(*view);
-        centredText(d, kWidth / 2, 166, view->contact.name, kWhite, 2);
-    } else {
-        drawVolumeItem(kPhotoX, kPhotoRadius);
-        centredText(d, kWidth / 2, 166, "Volume", kWhite, 2);
-    }
+    if (view != nullptr) drawContactPhoto(*view);
+    else drawVolumeItem(kPhotoX, kPhotoRadius);
 
-    // What the buttons do: move either way (‹ ›), and open (a ring, like a tap).
+    // The bottom row: move either way (‹ ›), with the name between them, over
+    // the middle button that opens it.
     chevron(d, kButtonX[0], kButtonHintY, 12, false, kGrey);
     chevron(d, kButtonX[2], kButtonHintY, 12, true, kGrey);
-    d.fillCircle(kButtonX[1], kButtonHintY, 14, kWhite);
-    d.fillCircle(kButtonX[1], kButtonHintY, 10, kBackground);
-    d.fillCircle(kButtonX[1], kButtonHintY, 5, kWhite);
+    uint8_t size = 2;
+    const std::string name = fitted(d, view != nullptr ? view->contact.name : "Volume", kListNameWidth, size);
+    centredText(d, kWidth / 2, static_cast<int16_t>(kButtonHintY - d.textHeight(size) / 2), name, kWhite, size);
 }
 
 // The bar along the top of a contact's screens: their name and small photo on
@@ -338,8 +357,14 @@ void Screens::drawHeader(const ContactView& view, Colour band, bool backArrow) {
     d.fillRect(0, 0, kWidth, kTopIconsBottom, band);
     if (backArrow) chevron(d, 20, kBarPhotoY, 10, false, kWhite);
     drawPhoto(view.contact, kBarPhotoX, kBarPhotoY, kBarPhotoRadius, view.asleep);
-    const int16_t nameX = static_cast<int16_t>(kBarPhotoX - kBarPhotoRadius - 10 - d.textWidth(view.contact.name, 2));
-    d.drawText(nameX, static_cast<int16_t>(kBarPhotoY - d.textHeight(2) / 2), view.contact.name, kWhite, 2);
+    // The name ends just left of the photo, and mustn't reach the back arrow
+    // (or the zzZ, when there is one).
+    const int16_t nameRight = static_cast<int16_t>(kBarPhotoX - kBarPhotoRadius - 10);
+    const int16_t nameRoom = static_cast<int16_t>(nameRight - (backArrow ? 44 : 12) - (view.asleep ? 48 : 0));
+    uint8_t size = 2;
+    const std::string name = fitted(d, view.contact.name, nameRoom, size);
+    const int16_t nameX = static_cast<int16_t>(nameRight - d.textWidth(name, size));
+    d.drawText(nameX, static_cast<int16_t>(kBarPhotoY - d.textHeight(size) / 2), name, kWhite, size);
     if (view.asleep) {  // zzZ just before the name
         const int16_t zx = static_cast<int16_t>(nameX - 44);
         d.drawText(zx, static_cast<int16_t>(kBarPhotoY - 2), "z", kWhite, 1);
@@ -445,7 +470,9 @@ void Screens::drawContactInfo(const ContactView& view) {
 
     // Photo, name and where they are.
     drawPhoto(view.contact, 54, 56, 26, view.asleep);
-    d.drawText(92, 38, view.contact.name, kWhite, 2);
+    uint8_t nameSize = 2;
+    const std::string name = fitted(d, view.contact.name, kWidth - 30 - 92, nameSize);
+    d.drawText(92, static_cast<int16_t>(nameSize == 2 ? 38 : 44), name, kWhite, nameSize);
     const TimeZoneInfo* zone = timezones::find(view.contact.timezone);
     if (zone != nullptr) d.drawText(92, 62, zone->city, kGrey, 1);
 

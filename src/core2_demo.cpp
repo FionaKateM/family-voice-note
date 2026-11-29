@@ -83,17 +83,18 @@ struct PretendContact {
     int sent;
 };
 
-// One asleep (Uncle, in a time zone where it's the middle of the night), a
-// few with unread messages, and a mix of history.
+// Names of different lengths, up to the 30 characters allowed, one with an
+// accent. One asleep (Uncle Christopher, in New York, where it's the middle of
+// the night), a few with unread messages, and a mix of history.
 const PretendContact kContacts[] = {
     {"Granny", "Europe/London", 21 * 60, 9 * 60, 2, 3, 2},
-    {"Grandad", "Europe/London", 21 * 60, 9 * 60, 0, 2, 1},
-    {"Auntie", "Europe/Madrid", 21 * 60, 9 * 60, 1, 0, 0},
-    {"Uncle", "America/New_York", 21 * 60, 9 * 60, 0, 1, 1},
-    {"Nana", "Asia/Bangkok", 21 * 60, 9 * 60, 0, 0, 0},
-    {"Cousin", "Europe/Madrid", 21 * 60, 9 * 60, 3, 1, 2},
-    {"Godmother", "Europe/London", 21 * 60, 9 * 60, 0, 4, 4},
-    {"Big cousin", "Australia/Sydney", 22 * 60, 7 * 60, 1, 0, 1},
+    {"Grandad Bob", "Europe/London", 21 * 60, 9 * 60, 0, 2, 1},
+    {"Auntie Jo", "Europe/Madrid", 21 * 60, 9 * 60, 1, 0, 0},
+    {"Uncle Christopher", "America/New_York", 21 * 60, 9 * 60, 0, 1, 1},
+    {"Tío Javier", "Europe/Madrid", 21 * 60, 9 * 60, 0, 0, 0},
+    {"Cousin Isabella-Rose", "Europe/Madrid", 21 * 60, 9 * 60, 3, 1, 2},
+    {"Godmother Alexandra Fitzgerald", "Europe/London", 21 * 60, 9 * 60, 0, 4, 4},  // 30, the most allowed
+    {"Big cousin Sam", "Australia/Sydney", 22 * 60, 7 * 60, 1, 0, 1},
 };
 
 void addMessage(uint32_t contact, fvb::StoredMessage::Direction direction, fvb::StoredMessage::Status status,

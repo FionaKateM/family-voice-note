@@ -24,8 +24,10 @@ constexpr int16_t kHintTapRadius = 26;
 
 // Home
 constexpr int16_t kPhotoX = 160;
-constexpr int16_t kPhotoY = 92;
-constexpr int16_t kPhotoRadius = 66;
+constexpr int16_t kPhotoY = 100;
+constexpr int16_t kPhotoRadius = 82;
+// The name sits in the bottom row, between the two arrows.
+constexpr int16_t kListNameWidth = 160;
 // The previous and next contacts, smaller, either side of the current one, so
 // the child can see where swiping goes. Tapping one moves to it.
 constexpr int16_t kSidePhotoRadius = 34;
