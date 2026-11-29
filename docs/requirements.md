@@ -29,8 +29,8 @@
 ### Contacts
 
 - **The contacts list (home screen):** the current contact big in the middle with their photo, and the previous and next contacts smaller either side so the child can see where swiping goes. The list wraps round. Move by swiping, tapping a side contact, tapping the arrows, or with the left and right buttons. Tap the middle contact (or the ring, or the middle button) to open them. Nothing plays or records from the list. (Decided on the device in ticket 2.5.)
-- **A contact's screen:** their photo in the same place, with play, record, history and a back arrow (top left) to the list. The buttons under the screen are only for things to do with that contact. Recording, review and history all come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
-- **Unread messages:** a badge on that contact's photo (a count on the middle one, a red dot on the side ones), and the LEDs pulse. On a contact's screen with unread messages, the play button pulses.
+- **A contact's screen:** laid out like a chat. A bar along the top with a back arrow on the left and their name and small photo on the right. Under it, their voice notes as bubbles: theirs on the left, the child's on the right, newest at the bottom, three at a time. Tap a bubble to play it. The buttons under the screen scroll up (older) and down (newer), either side of record; the arrows can be tapped too. It opens at the oldest unheard message, so nothing unheard is off the screen; after sending, it shows the newest. Recording, review and history all come back to this screen. Left alone for 2 minutes with nothing playing, it goes back to the list.
+- **Unread messages:** on the list, a badge on that contact's photo (a count on the middle one, a red dot on the side ones), and the LEDs pulse. On a contact's screen, a red dot on each unheard bubble, and on the down arrow if there are unheard ones further down.
 - **Asleep:** if it's within a contact's sleep hours in their own timezone, their photo is dimmed with "Zzz" by it. The child can still send to them. It's up to the contact to silence their phone.
 
 ### Recording
@@ -49,8 +49,8 @@
 
 ### Listening
 
-- Play the current contact's oldest unread message, so none get skipped. If everything has been heard, play their latest message. (Changed in ticket 1.11 from "the latest message", which would skip earlier unread ones.)
-- History: past messages with that contact, sent and received, tap to play. Opened from the contact's screen. The current list of times is a placeholder: a child can't read it, so its design is still to do.
+- The child plays a message by tapping its bubble on the contact's screen. The screen opens at the oldest unheard message, so none get skipped. (Decided on the device in ticket 2.5; this replaced a play button and a separate history screen.)
+- The conversation scrolls back through every message still on the box, sent and received.
 - When the child plays a received message to the end, the sender gets a reaction on their message in Telegram (👀). Telegram only allows reactions from a fixed list of emoji; 👀 is on it (confirmed in ticket 1.3).
   - Only the first time a message is heard. If the box is offline, the 👀 waits and goes when it's back. If Telegram turns it down (for example the sender deleted their message), it's dropped. (Ticket 1.7.)
 
