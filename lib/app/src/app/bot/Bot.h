@@ -49,6 +49,8 @@ public:
 
     // ---- Only for button presses ----
     bool isButtonPress() const { return buttonMessageId_ != 0; }
+    // The message the pressed button was on.
+    int64_t buttonMessageId() const { return buttonMessageId_; }
     // Changes the message the pressed button was on (for example to remove the
     // buttons once one has been chosen).
     bool editButtonMessage(const std::string& text, const telegram::InlineKeyboard* keyboard = nullptr);
@@ -130,6 +132,7 @@ public:
     using StartLinkHandler = std::function<bool(Context&, const std::string& code)>;
     using MessageHandler = std::function<void(Context&, const telegram::Message&)>;
     using StrangerHandler = std::function<bool(Context&)>;
+    using TimerHandler = std::function<void(Context&)>;
 
     Bot(telegram::TelegramClient& client, Storage& storage, SettingsStore& store, Clock& clock, Logger& log);
 
@@ -181,6 +184,12 @@ public:
     // keep ignoring them. For a button press, true answers it with "This has
     // finished." By default everyone is ignored.
     void setStrangerHandler(StrangerHandler handler) { onStranger_ = std::move(handler); }
+
+    // Called after every poll (about every 25 seconds, more often when busy),
+    // for work that's due at a time rather than because someone sent something.
+    // The Context has no sender, so use ctx.telegram() rather than ctx.reply().
+    // Return quickly when nothing is due.
+    void addTimer(TimerHandler handler) { timers_.push_back(std::move(handler)); }
 
     // For tests and /status.
     ConversationStore& conversations() { return conversations_; }
@@ -237,6 +246,7 @@ private:
     StartLinkHandler startLink_;
     MessageHandler onMessage_;
     StrangerHandler onStranger_;
+    std::vector<TimerHandler> timers_;
 
     // The conversation of the person currently being dealt with.
     bool hasCurrent_ = false;

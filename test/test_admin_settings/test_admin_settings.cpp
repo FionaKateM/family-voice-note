@@ -542,7 +542,10 @@ void test_last_admin_cannot_be_removed() {
 void test_inviting_from_the_menu() {
     say(kAdmin, "/settings");
     tap(kAdmin, "Contacts");
-    tap(kAdmin, "Invite a contact");
+    tap(kAdmin, "Add a contact");
+    // The admin isn't a contact yet, so they could add themselves.
+    TEST_ASSERT_EQUAL_STRING("Add yourself, or invite someone else?", lastReply(kAdmin).c_str());
+    tap(kAdmin, "Someone else");
     TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "https://t.me/TestBoxBot?start="));
     TEST_ASSERT_EQUAL(1, flows->invites().all().size());
     TEST_ASSERT_TRUE(flows->invites().all()[0].role == InviteRole::Contact);

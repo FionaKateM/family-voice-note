@@ -265,6 +265,68 @@ bool TelegramClient::sendVoiceById(ChatId chatId, const std::string& fileId, con
 }
 
 // ---------------------------------------------------------------------------
+// Photos
+
+bool TelegramClient::sendPhotoFile(ChatId chatId, const std::string& sdPath, const std::string& caption,
+                                   const InlineKeyboard* keyboard, Message* sent) {
+    if (keyboard && !keyboardIsValid(*keyboard)) return fail(Error::Kind::Local, "sendPhoto: bad button");
+    // A contact photo is around 30 to 60 KB, so reading it whole is fine.
+    std::string photo;
+    if (!files_.readFile(sdPath, photo)) return fail(Error::Kind::Local, "sendPhoto: can't read " + sdPath);
+    if (photo.empty()) return fail(Error::Kind::Local, "sendPhoto: empty file " + sdPath);
+
+    MultipartBody body;
+    body.addField("chat_id", std::to_string(chatId));
+    if (!caption.empty()) body.addField("caption", caption);
+    if (keyboard && !keyboard->empty()) {
+        // In a multipart upload the buttons go as a field holding their JSON.
+        JsonDocument markup;
+        writeKeyboard(markup.to<JsonObject>(), *keyboard);
+        std::string json;
+        serializeJson(markup["reply_markup"], json);
+        body.addField("reply_markup", json);
+    }
+    body.addFile("photo", baseName(sdPath), "image/jpeg", photo);
+    photo.clear();
+    photo.shrink_to_fit();
+
+    HttpRequest http;
+    http.method = "POST";
+    http.url = methodUrl("sendPhoto");
+    http.body = body.build();
+    http.headers["Content-Type"] = body.contentType();
+    http.timeoutMs = 60000;
+
+    JsonDocument reply;
+    if (!send("sendPhoto", http, reply)) return false;
+    return parseSent(reply["result"], sent);
+}
+
+bool TelegramClient::sendPhotoById(ChatId chatId, const std::string& fileId, const std::string& caption,
+                                   const InlineKeyboard* keyboard, Message* sent) {
+    if (fileId.empty()) return fail(Error::Kind::Local, "sendPhoto: no file id");
+    if (keyboard && !keyboardIsValid(*keyboard)) return fail(Error::Kind::Local, "sendPhoto: bad button");
+    JsonDocument request, reply;
+    request["chat_id"] = chatId;
+    request["photo"] = fileId;
+    if (!caption.empty()) request["caption"] = caption;
+    if (keyboard && !keyboard->empty()) writeKeyboard(request.as<JsonObject>(), *keyboard);
+    if (!call("sendPhoto", request, reply)) return false;
+    return parseSent(reply["result"], sent);
+}
+
+bool TelegramClient::editMessageCaption(ChatId chatId, int64_t messageId, const std::string& caption,
+                                        const InlineKeyboard* keyboard) {
+    if (keyboard && !keyboardIsValid(*keyboard)) return fail(Error::Kind::Local, "editMessageCaption: bad button");
+    JsonDocument request, reply;
+    request["chat_id"] = chatId;
+    request["message_id"] = messageId;
+    request["caption"] = caption;
+    if (keyboard && !keyboard->empty()) writeKeyboard(request.as<JsonObject>(), *keyboard);
+    return call("editMessageCaption", request, reply);
+}
+
+// ---------------------------------------------------------------------------
 // Reactions
 
 bool TelegramClient::setReaction(ChatId chatId, int64_t messageId, const std::string& emoji) {

@@ -273,7 +273,12 @@ public:
                                     : value[4] == 'a' ? InviteRole::Admin
                                                       : InviteRole::Contact;
             ctx.editButtonMessage("Settings closed.");
-            s_.invites_.makeInvite(ctx, role);
+            // A contact can be the admin themselves (Me or Someone else).
+            if (role == InviteRole::Contact) {
+                s_.invites_.addContact(ctx);
+            } else {
+                s_.invites_.makeInvite(ctx, role);
+            }
             return Outcome::Finished;
         }
         if (value == "update" && s_.onUpdate_) {
@@ -455,7 +460,7 @@ private:
                 const std::string zone = timezonePicker::describe(c.timezone);
                 if (!zone.empty()) text += kEnDash + zone;
             }
-            k.push_back({ctx.button("Invite a contact", "inv:c")});
+            k.push_back({ctx.button("Add a contact", "inv:c")});
             if (!contacts.empty()) k.push_back({ctx.button("Remove a contact", "go:remove_contact")});
             k.push_back({back});
             return text;

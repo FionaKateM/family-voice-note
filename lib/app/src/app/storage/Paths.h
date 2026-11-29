@@ -17,6 +17,8 @@ namespace fvb {
 //                                 reactions, monitor copies, notices
 //   /bin/<date>-<time>-c<n>-<name>.mp3   deleted and abandoned recordings
 //   /work/                        files being recorded or downloaded
+//   /pending/<id>.jpg             a photo waiting for an admin to approve it:
+//                                 a new contact's, or a contact's new one
 //
 // <n> for contacts is the box's own number for that person (1, 2, 3...), never
 // reused. Telegram IDs are kept out of file names.
@@ -28,6 +30,7 @@ constexpr const char* kOutboxDir = "/outbox";
 constexpr const char* kJobsDir = "/jobs";
 constexpr const char* kBinDir = "/bin";
 constexpr const char* kWorkDir = "/work";
+constexpr const char* kPendingDir = "/pending";
 constexpr const char* kRecording = "/work/recording.mp3";
 constexpr const char* kDownload = "/work/download.tmp";
 
@@ -35,6 +38,8 @@ std::string contactDir(uint32_t contact);
 std::string contactIndex(uint32_t contact);
 std::string contactPhoto(uint32_t contact);
 std::string contactFile(uint32_t contact, const std::string& fileName);
+// <id> is the request's number in the PendingStore.
+std::string pendingPhoto(uint32_t request);
 
 }  // namespace paths
 

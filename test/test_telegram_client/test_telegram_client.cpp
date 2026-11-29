@@ -338,6 +338,70 @@ void test_send_voice_by_id_reuses_telegram_copy() {
     TEST_ASSERT_EQUAL_STRING("Child to Granny, 14:32", body["caption"]);
 }
 
+// ---- Photos ----
+
+static const char* kPhotoReply =
+    R"("photo":[{"file_id":"SMALL","file_unique_id":"a","width":90,"height":90},{"file_id":"BIG","file_unique_id":"b","width":320,"height":320}])";
+
+void test_send_photo_file_uploads_with_caption_and_buttons() {
+    hw->files.files["/pending/3.jpg"] = std::string("\xFF\xD8\x00 jpeg", 8);
+    queue(telegramOk(messageJson(90, 5, kPhotoReply)));
+    InlineKeyboard keyboard = {{InlineButton{"Yes", "approve:3:y"}, InlineButton{"No", "approve:3:n"}}};
+    Message sent;
+    TEST_ASSERT_TRUE(client->sendPhotoFile(5, "/pending/3.jpg", "Approve?", &keyboard, &sent));
+    TEST_ASSERT_EQUAL(90, sent.messageId);
+    TEST_ASSERT_EQUAL_STRING("BIG", sent.photos.back().fileId.c_str());
+
+    const HttpRequest& req = lastRequest();
+    TEST_ASSERT_EQUAL_STRING("sendPhoto", telegramMethod(req).c_str());
+    TEST_ASSERT_TRUE(contains(req.headers.at("Content-Type"), "multipart/form-data"));
+    TEST_ASSERT_TRUE(contains(req.body, "name=\"chat_id\"\r\n\r\n5\r\n"));
+    TEST_ASSERT_TRUE(contains(req.body, "name=\"caption\"\r\n\r\nApprove?\r\n"));
+    TEST_ASSERT_TRUE(contains(
+        req.body,
+        "name=\"reply_markup\"\r\n\r\n{\"inline_keyboard\":[[{\"text\":\"Yes\",\"callback_data\":\"approve:3:y\"},"
+        "{\"text\":\"No\",\"callback_data\":\"approve:3:n\"}]]}\r\n"));
+    TEST_ASSERT_TRUE(contains(req.body, "name=\"photo\"; filename=\"3.jpg\"\r\nContent-Type: image/jpeg\r\n"));
+    TEST_ASSERT_TRUE(contains(req.body, std::string("\xFF\xD8\x00 jpeg", 8)));
+}
+
+void test_send_photo_file_without_extras() {
+    hw->files.files["/p.jpg"] = "jpeg";
+    queue(telegramOk(messageJson(1, 5, kPhotoReply)));
+    TEST_ASSERT_TRUE(client->sendPhotoFile(5, "/p.jpg"));
+    TEST_ASSERT_FALSE(contains(lastRequest().body, "caption"));
+    TEST_ASSERT_FALSE(contains(lastRequest().body, "reply_markup"));
+}
+
+void test_send_photo_file_missing_file_is_local_error() {
+    TEST_ASSERT_FALSE(client->sendPhotoFile(5, "/missing.jpg", "x"));
+    TEST_ASSERT_EQUAL(Error::Kind::Local, client->lastError().kind);
+    TEST_ASSERT_EQUAL(0, hw->network.requests.size());
+}
+
+void test_send_photo_by_id() {
+    queue(telegramOk(messageJson(2, 9, kPhotoReply)));
+    InlineKeyboard keyboard = {{InlineButton{"Yes", "approve:3:y"}}};
+    Message sent;
+    TEST_ASSERT_TRUE(client->sendPhotoById(9, "BIG", "Approve?", &keyboard, &sent));
+    TEST_ASSERT_EQUAL(2, sent.messageId);
+    JsonDocument body = lastBody();
+    TEST_ASSERT_EQUAL_STRING("sendPhoto", telegramMethod(lastRequest()).c_str());
+    TEST_ASSERT_EQUAL_STRING("BIG", body["photo"]);
+    TEST_ASSERT_EQUAL_STRING("Approve?", body["caption"]);
+    TEST_ASSERT_EQUAL_STRING("approve:3:y", body["reply_markup"]["inline_keyboard"][0][0]["callback_data"]);
+}
+
+void test_edit_message_caption_removes_buttons() {
+    queue(telegramOk(messageJson(7, 5, kPhotoReply)));
+    TEST_ASSERT_TRUE(client->editMessageCaption(5, 7, "Approved by you."));
+    JsonDocument body = lastBody();
+    TEST_ASSERT_EQUAL_STRING("editMessageCaption", telegramMethod(lastRequest()).c_str());
+    TEST_ASSERT_EQUAL(7, body["message_id"].as<int>());
+    TEST_ASSERT_EQUAL_STRING("Approved by you.", body["caption"]);
+    TEST_ASSERT_FALSE(body["reply_markup"].is<JsonObject>());
+}
+
 // ---- Reactions ----
 
 void test_set_reaction_eyes() {
@@ -493,6 +557,11 @@ int main(int, char**) {
     RUN_TEST(test_send_voice_file_with_caption);
     RUN_TEST(test_send_voice_file_missing_file_is_local_error);
     RUN_TEST(test_send_voice_by_id_reuses_telegram_copy);
+    RUN_TEST(test_send_photo_file_uploads_with_caption_and_buttons);
+    RUN_TEST(test_send_photo_file_without_extras);
+    RUN_TEST(test_send_photo_file_missing_file_is_local_error);
+    RUN_TEST(test_send_photo_by_id);
+    RUN_TEST(test_edit_message_caption_removes_buttons);
     RUN_TEST(test_set_reaction_eyes);
     RUN_TEST(test_empty_reaction_clears_it);
     RUN_TEST(test_download_file_saves_to_sd_card);

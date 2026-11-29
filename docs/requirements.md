@@ -194,8 +194,9 @@
    - A notice: "[Child]'s parents may be able to hear all voice notes to and from you." [I understand]
 5. All admins get "Granny has finished setting up. Approve? [Yes] [No]", sent as the photo they picked, with everything they entered underneath: what [child] calls them, their Telegram name and @username (so admins can check it's the right person), timezone and sleep hours.
    - The first admin to answer decides. Every admin's message then changes to say who approved or turned them down, so nobody answers twice.
-   - The photo is downloaded when setup finishes, so it can be shown to the admins. If that fails, the approval message is sent as text instead, and if they're approved the approving admin is told the person can send a photo again with `/me`.
-   - If turned down, the person gets "Sorry, [Child]'s parents didn't approve this." and is treated as a stranger again.
+   - The photo is downloaded to the box when setup finishes, so admins see the photo the box will show. It's kept apart from the approved contacts' photos until an admin answers. If the download fails, the approval message is sent as text instead, and if they're approved the approving admin is told the person can send a photo again with `/me`.
+   - If turned down, the person gets "Sorry, [Child]'s parents didn't approve this." and is treated as a stranger again. Their photo and everything else stored for them is deleted from the box.
+   - If nobody answers, see "Reminders and running out" below.
 6. Once approved, Granny appears on the device and gets "You're all set. Send [Child] a voice note any time."
 
 Contacts can send `/me` at any time to change their name, timezone, sleep hours or photo. It shows their current details and a button menu.
@@ -206,16 +207,26 @@ Contacts can send `/me` at any time to change their name, timezone, sleep hours 
 - The first admin to answer decides. The other admins are told what was decided and by whom, and their buttons stop working.
 - Until then, the box keeps showing the old name and photo.
 - The contact is told the outcome either way: "[Child]'s parents have approved your new name" (or photo), or "[Child]'s parents didn't approve your change." No reason is given. It's family and close friends, so they can ask the parents directly.
-- If the contact sends a new change to the same thing before anyone has answered, it replaces the one that's waiting.
-- Both photos stay on the card until the decision. Then the one that isn't used is deleted.
+- If the contact sends a new change to the same thing before anyone has answered, it replaces the one that's waiting. The admins' messages about the old one change to say it was replaced, and their buttons stop working. A name change and a photo change can wait at the same time, and are answered separately.
+- The new name or photo is kept separately until an admin answers: the box keeps showing the old ones. Both photos stay on the card until the decision. If it's approved, the new photo takes the old one's place. If it's turned down, the new photo is deleted and the old name and photo stay.
+- `/me` shows a change that's waiting, for example "Name: Granny (Nana is waiting for approval)".
 - Changes to timezone or sleep hours still save straight away, with no approval.
+
+**Reminders and running out:** a new contact, and a name or photo change, waits up to 7 days for an answer.
+
+- After 6 days with no answer, every admin gets a reminder ("Reminder: nobody has answered this yet. If nobody does by tomorrow, it runs out.") with the same message, photos and Yes and No buttons. It's sent once.
+- After 7 days, every admin's messages about it (the reminder too) change to say nobody answered and it ran out, and their buttons stop working. Anything new is deleted from the box.
+- The person is told. A new contact: "[Child]'s parents didn't approve or turn down your request within a week, so it has run out. If you'd still like to send voice notes to [Child], ask the family for a new invite link." They're then a stranger again. An existing contact: "[Child]'s parents didn't approve your new name (or photo), so it hasn't changed. You can try again with /me."
+- Nothing runs out until the box's clock has been set. Something sent before then counts from when the clock is first known.
+- If the box was off when the reminder was due and comes back after 7 days, it just runs out, without a reminder.
+- Monitor and admin requests don't run out: they wait until an admin answers, as before.
 
 ### Admins as contacts
 
 - An admin can also be a contact, so the child can send them voice notes.
-- When an admin sends `/addcontact` (or taps Add in the Contacts menu), the bot asks: "Add yourself, or invite someone else? [Me] [Someone else]". Me goes straight into the same setup questions a new contact gets, with no invite link.
-- No approval is needed. Once they finish, they appear on the box straight away. The other admins are told, with no buttons.
-- They can use `/me` like any other contact. Their name and photo changes save straight away, with no approval.
+- When an admin sends `/addcontact` (or taps "Add a contact" in the Contacts menu), the bot asks: "Add yourself, or invite someone else? [Me] [Someone else]". Me goes straight into the same setup questions a new contact gets, with no invite link. An admin who's already a contact isn't asked, and gets an invite link straight away.
+- No approval is needed, and they don't see the notice that parents may hear voice notes (they're a parent). Once they finish, they appear on the box straight away. The other admins are told ("Parent added themselves to [Child]'s box as Mum."), with their photo and no buttons.
+- They can use `/me` like any other contact. Their name and photo changes save straight away, with no approval. The other admins are told, with no buttons.
 
 ### Adding a monitor or an admin
 

@@ -1,5 +1,6 @@
-// Invite links, setup conversations, approval and /me (ticket 1.5), against a
-// pretend Telegram.
+// Invite links, setup conversations, approval and /me (ticket 1.5), approving
+// name and photo changes, reminders, running out and admins as contacts
+// (ticket 2.9), against a pretend Telegram.
 
 #include <ArduinoJson.h>
 #include <unity.h>
@@ -12,6 +13,7 @@
 #include "app/bot/Bot.h"
 #include "app/bot/Pickers.h"
 #include "app/invites/InviteFlows.h"
+#include "app/storage/TextRecord.h"
 #include "fakes/FakeRandom.h"
 #include "fakes/FakeTelegram.h"
 #include "fakes/Fakes.h"
@@ -59,6 +61,14 @@ public:
                               std::to_string(chat) + R"(,"type":"private"},"date":1790000000,"text":"x"})");
         }
         if (method == "editMessageText") return telegramOk(R"({"message_id":1,"chat":{"id":1,"type":"private"},"date":1,"text":"x"})");
+        if (method == "editMessageCaption") return telegramOk(R"({"message_id":1,"chat":{"id":1,"type":"private"},"date":1,"caption":"x"})");
+        if (method == "sendPhoto") {
+            if (failPhotos) return telegramError(400, "Bad Request: pretend photo failure");
+            const bool upload = req.body.compare(0, 2, "--") == 0;
+            if (upload) ++uploads;
+            return telegramOk(R"({"message_id":)" + std::to_string(++lastMessageId) +
+                              R"(,"chat":{"id":1,"type":"private"},"date":1790000000,"photo":[{"file_id":"small","file_unique_id":"s","width":90,"height":90},{"file_id":"uploaded-photo","file_unique_id":"u","width":320,"height":320}],"caption":"x"})");
+        }
         if (method == "answerCallbackQuery") return telegramOk("true");
         if (method == "getUserProfilePhotos") {
             if (!hasProfilePhoto) return telegramOk(R"({"total_count":0,"photos":[]})");
@@ -73,6 +83,8 @@ public:
     long long lastMessageId = 500;
     bool hasProfilePhoto = true;
     bool failDownloads = false;
+    bool failPhotos = false;
+    int uploads = 0;  // photos uploaded rather than sent by file ID
 };
 
 static FakeHardware* hw;
@@ -174,19 +186,58 @@ static JsonDocument body(const HttpRequest& r) {
     return doc;
 }
 
+static bool isUpload(const HttpRequest& r) { return r.body.compare(0, 2, "--") == 0; }
+
+// A field of a request, whether it was sent as JSON or as a multipart upload.
+static std::string field(const HttpRequest& r, const std::string& name) {
+    if (isUpload(r)) {
+        const std::string marker = "name=\"" + name + "\"\r\n\r\n";
+        const size_t at = r.body.find(marker);
+        if (at == std::string::npos) return "";
+        const size_t start = at + marker.size();
+        return r.body.substr(start, r.body.find("\r\n--", start) - start);
+    }
+    JsonDocument doc = body(r);
+    JsonVariant v = doc[name];
+    if (v.isNull()) return "";
+    if (v.is<const char*>()) return v.as<std::string>();
+    std::string out;
+    serializeJson(v, out);
+    return out;
+}
+
+static long long chatOf(const HttpRequest& r) { return std::stoll(field(r, "chat_id")); }
+
 static std::vector<HttpRequest> sent(const std::string& method, long long to = 0) {
     std::vector<HttpRequest> out;
     for (const auto& r : net->requests) {
         if (telegramMethod(r) != method) continue;
-        if (to != 0 && body(r)["chat_id"].as<long long>() != to) continue;
+        if (to != 0 && chatOf(r) != to) continue;
         out.push_back(r);
     }
     return out;
 }
 
+// Messages the bot sent: text, and the captions of photos.
 static std::vector<std::string> replies(long long to = 0) {
     std::vector<std::string> out;
-    for (const auto& r : sent("sendMessage", to)) out.push_back(body(r)["text"].as<std::string>());
+    for (const auto& r : net->requests) {
+        const std::string m = telegramMethod(r);
+        if (m != "sendMessage" && m != "sendPhoto") continue;
+        if (to != 0 && chatOf(r) != to) continue;
+        out.push_back(field(r, m == "sendPhoto" ? "caption" : "text"));
+    }
+    return out;
+}
+
+// Messages the bot changed, as (chat, new text or caption), in order.
+static std::vector<std::pair<long long, std::string>> edits() {
+    std::vector<std::pair<long long, std::string>> out;
+    for (const auto& r : net->requests) {
+        const std::string m = telegramMethod(r);
+        if (m == "editMessageText") out.emplace_back(chatOf(r), field(r, "text"));
+        if (m == "editMessageCaption") out.emplace_back(chatOf(r), field(r, "caption"));
+    }
     return out;
 }
 
@@ -197,9 +248,9 @@ static std::string lastReply(long long to) {
 }
 
 static std::string lastEdit() {
-    auto e = sent("editMessageText");
+    auto e = edits();
     TEST_ASSERT_FALSE_MESSAGE(e.empty(), "expected a message to be changed");
-    return body(e.back())["text"].as<std::string>();
+    return e.back().second;
 }
 
 static std::string popupText() {
@@ -219,10 +270,11 @@ static std::vector<std::pair<std::string, std::string>> lastButtons() {
     std::vector<std::pair<std::string, std::string>> out;
     for (auto it = net->requests.rbegin(); it != net->requests.rend(); ++it) {
         const std::string m = telegramMethod(*it);
-        if (m != "sendMessage" && m != "editMessageText") continue;
-        JsonDocument b = body(*it);
-        if (!b["reply_markup"].is<JsonObject>()) continue;
-        for (JsonArray row : b["reply_markup"]["inline_keyboard"].as<JsonArray>()) {
+        if (m != "sendMessage" && m != "editMessageText" && m != "sendPhoto") continue;
+        JsonDocument b;
+        deserializeJson(b, field(*it, "reply_markup"));
+        if (!b.is<JsonObject>()) continue;
+        for (JsonArray row : b["inline_keyboard"].as<JsonArray>()) {
             for (JsonObject button : row) {
                 out.emplace_back(button["text"].as<std::string>(), button["callback_data"].as<std::string>());
             }
@@ -245,6 +297,8 @@ static void tap(long long from, const std::string& label) { press(from, buttonNa
 // /addcontact (or another) from an admin; returns the invite code.
 static std::string makeInvite(const std::string& command = "/addcontact") {
     say(kAdmin, command);
+    // The admin isn't a contact, so could add themselves instead.
+    if (command == "/addcontact") tap(kAdmin, "Someone else");
     auto r = replies(kAdmin);
     TEST_ASSERT_EQUAL(2, r.size());
     const std::string marker = "https://t.me/TestBoxBot?start=";
@@ -275,6 +329,10 @@ static uint32_t pendingId() {
 
 void test_admin_gets_an_invite_link_to_forward() {
     say(kAdmin, "/addcontact");
+    TEST_ASSERT_EQUAL_STRING("Add yourself, or invite someone else?", lastReply(kAdmin).c_str());
+    TEST_ASSERT_EQUAL(0, flows->invites().all().size());  // not until they choose
+    tap(kAdmin, "Someone else");
+    TEST_ASSERT_EQUAL_STRING("Inviting someone else.", lastEdit().c_str());
     auto r = replies(kAdmin);
     TEST_ASSERT_EQUAL(2, r.size());
     TEST_ASSERT_TRUE(contains(r[0], "48 hours"));
@@ -365,16 +423,24 @@ void test_contact_setup_from_start_to_approval() {
     TEST_ASSERT_FALSE(bot->conversations().find(kGranny, state));
     TEST_ASSERT_EQUAL(0, flows->invites().all().size());  // the link is finished with
 
-    // Both admins are asked.
+    // Both admins are asked, with the photo the box downloaded and the details underneath.
     for (long long admin : {kAdmin, kOtherAdmin}) {
+        TEST_ASSERT_EQUAL(1, sent("sendPhoto", admin).size());
         const std::string ask = lastReply(admin);
         TEST_ASSERT_TRUE_MESSAGE(contains(ask, "Granny has finished setting up. Approve?"), ask.c_str());
+        TEST_ASSERT_TRUE(contains(ask, "What Child calls them: Granny"));
         TEST_ASSERT_TRUE(contains(ask, "Pat Example (@patexample)"));
         TEST_ASSERT_TRUE(contains(ask, "United Kingdom"));
+        TEST_ASSERT_TRUE(contains(ask, "9pm to 9am"));
     }
+    TEST_ASSERT_EQUAL(1, net->uploads);  // uploaded once, then Telegram's copy sent to the second admin
+    TEST_ASSERT_EQUAL_STRING("uploaded-photo", field(sent("sendPhoto", kOtherAdmin)[0], "photo").c_str());
     PendingApproval p = flows->pending().all()[0];
     TEST_ASSERT_EQUAL(2, p.adminMessages.size());
+    TEST_ASSERT_TRUE(p.adminMessages[0].isPhoto);
     TEST_ASSERT_EQUAL_STRING("profile-320", p.photoFileId.c_str());
+    TEST_ASSERT_TRUE(p.hasPhoto);
+    TEST_ASSERT_TRUE(hw->files.exists(paths::pendingPhoto(p.id)));
 
     // The first admin approves.
     press(kAdmin, "approve:" + std::to_string(p.id) + ":y");
@@ -389,12 +455,16 @@ void test_contact_setup_from_start_to_approval() {
     TEST_ASSERT_EQUAL_STRING("Approved", popupText().c_str());
     TEST_ASSERT_EQUAL(0, flows->pending().all().size());
 
-    // Both admins' messages are changed so nobody answers twice.
-    auto edits = sent("editMessageText");
-    TEST_ASSERT_EQUAL(2, edits.size());
-    TEST_ASSERT_EQUAL_STRING("Granny was approved by you.", body(edits[0])["text"].as<std::string>().c_str());
-    TEST_ASSERT_EQUAL(kOtherAdmin, body(edits[1])["chat_id"].as<long long>());
-    TEST_ASSERT_EQUAL_STRING("Granny was approved by Parent.", body(edits[1])["text"].as<std::string>().c_str());
+    // The photo has moved from waiting to the contact's own folder.
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(p.id)));
+
+    // Both admins' captions are changed so nobody answers twice.
+    TEST_ASSERT_EQUAL(2, sent("editMessageCaption").size());
+    auto e = edits();
+    TEST_ASSERT_EQUAL(2, e.size());
+    TEST_ASSERT_EQUAL_STRING("Granny was approved by you.", e[0].second.c_str());
+    TEST_ASSERT_EQUAL(kOtherAdmin, e[1].first);
+    TEST_ASSERT_EQUAL_STRING("Granny was approved by Parent.", e[1].second.c_str());
 
     // Now Granny is a contact.
     say(kGranny, "/help");
@@ -415,14 +485,19 @@ void test_second_admin_pressing_after_the_first_does_nothing() {
 void test_turned_down_contact_is_told_and_not_added() {
     setUpAsGranny(makeInvite());
     tap(kGranny, "I understand");
-    press(kOtherAdmin, "approve:" + std::to_string(pendingId()) + ":n");
+    const uint32_t id = pendingId();
+    TEST_ASSERT_TRUE(hw->files.exists(paths::pendingPhoto(id)));
+    press(kOtherAdmin, "approve:" + std::to_string(id) + ":n");
     TEST_ASSERT_FALSE(storage->people.isContact(kGranny));
     TEST_ASSERT_EQUAL_STRING("Sorry, Child's parents didn't approve this.", lastReply(kGranny).c_str());
-    auto edits = sent("editMessageText");
-    TEST_ASSERT_EQUAL(2, edits.size());
-    TEST_ASSERT_EQUAL_STRING("Granny was turned down by you.", body(edits[0])["text"].as<std::string>().c_str());
-    TEST_ASSERT_EQUAL_STRING("Granny was turned down by Alex.", body(edits[1])["text"].as<std::string>().c_str());
+    auto e = edits();
+    TEST_ASSERT_EQUAL(2, e.size());
+    TEST_ASSERT_EQUAL_STRING("Granny was turned down by you.", e[0].second.c_str());
+    TEST_ASSERT_EQUAL_STRING("Granny was turned down by Alex.", e[1].second.c_str());
+    // Everything kept for them is gone, photo included.
     TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(id)));
+    TEST_ASSERT_EQUAL(0, hw->files.listDir(paths::kPendingDir).size());
 
     // And they're a stranger again.
     say(kGranny, "hello?");
@@ -446,13 +521,38 @@ void test_someone_waiting_for_approval_is_told_so() {
 
 void test_photo_failing_to_download_still_adds_the_contact() {
     setUpAsGranny(makeInvite());
+    net->failDownloads = true;  // when setup finishes
     tap(kGranny, "I understand");
-    net->failDownloads = true;
+    // Admins are asked in text instead.
+    TEST_ASSERT_EQUAL(0, sent("sendPhoto").size());
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Granny has finished setting up. Approve?"));
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Photo: I couldn't download it."));
+    TEST_ASSERT_FALSE(flows->pending().all()[0].hasPhoto);
+
+    net->failDownloads = false;
     press(kAdmin, "approve:" + std::to_string(pendingId()) + ":y");
     Contact granny;
     TEST_ASSERT_TRUE(storage->people.findContactByTelegramId(kGranny, granny));
     TEST_ASSERT_FALSE(storage->hasContactPhoto(granny.number));
-    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "couldn't download Granny's photo"));
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "couldn't get Granny's photo. They can send it again with /me."));
+    TEST_ASSERT_EQUAL_STRING("Granny was approved by you.", edits()[0].second.c_str());
+}
+
+void test_photo_failing_to_send_asks_admins_in_text() {
+    setUpAsGranny(makeInvite());
+    net->failPhotos = true;
+    tap(kGranny, "I understand");
+    for (long long admin : {kAdmin, kOtherAdmin}) {
+        TEST_ASSERT_TRUE(contains(lastReply(admin), "Granny has finished setting up. Approve?"));
+    }
+    const PendingApproval p = flows->pending().all()[0];
+    TEST_ASSERT_EQUAL(2, p.adminMessages.size());
+    TEST_ASSERT_FALSE(p.adminMessages[0].isPhoto);
+    press(kAdmin, "approve:" + std::to_string(p.id) + ":y");
+    TEST_ASSERT_EQUAL(2, sent("editMessageText").size());
+    Contact granny;
+    TEST_ASSERT_TRUE(storage->people.findContactByTelegramId(kGranny, granny));
+    TEST_ASSERT_TRUE(storage->hasContactPhoto(granny.number));  // the box still has it
 }
 
 void test_name_must_be_sensible() {
@@ -729,7 +829,7 @@ void test_contact_changes_their_details_with_me() {
 
     tap(kContact, "Name");
     say(kContact, "Uncle Bob");
-    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Saved."));
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Child's parents need to approve your new name"));
 
     tap(kContact, "Sleep hours");
     tap(kContact, "Change");
@@ -745,18 +845,20 @@ void test_contact_changes_their_details_with_me() {
 
     tap(kContact, "Photo");
     sendPhoto(kContact);
-    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Saved."));
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Child's parents need to approve your new photo"));
 
     tap(kContact, "Done");
     TEST_ASSERT_EQUAL_STRING("All done.", lastEdit().c_str());
 
+    // Time zone and sleep hours save straight away; name and photo wait.
     Contact c;
     TEST_ASSERT_TRUE(storage->people.findContactByTelegramId(kContact, c));
-    TEST_ASSERT_EQUAL_STRING("Uncle Bob", c.name.c_str());
+    TEST_ASSERT_EQUAL_STRING("Uncle", c.name.c_str());
     TEST_ASSERT_EQUAL(23 * 60, c.sleepStart);
     TEST_ASSERT_EQUAL(7 * 60, c.sleepEnd);
     TEST_ASSERT_EQUAL_STRING("Europe/Madrid", c.timezone.c_str());
-    TEST_ASSERT_TRUE(storage->hasContactPhoto(c.number));
+    TEST_ASSERT_FALSE(storage->hasContactPhoto(c.number));
+    TEST_ASSERT_EQUAL(2, flows->pending().all().size());
     ConversationState state;
     TEST_ASSERT_FALSE(bot->conversations().find(kContact, state));
 }
@@ -948,7 +1050,10 @@ void test_pending_store() {
     p.details.sleepStart = 60;
     p.details.sleepEnd = 120;
     p.photoFileId = "photo";
-    p.adminMessages = {{1, 10}, {2, 20}};
+    p.adminMessages = {{1, 10, false}, {2, 20, true}};
+    p.hasPhoto = true;
+    p.createdAt = 99;
+    p.remindedAt = 123;
     const uint32_t id = pending.save(p);
     TEST_ASSERT_NOT_EQUAL(0, id);
 
@@ -958,7 +1063,13 @@ void test_pending_store() {
     TEST_ASSERT_EQUAL_STRING("Granny", out.details.name.c_str());
     TEST_ASSERT_EQUAL(120, out.details.sleepEnd);
     TEST_ASSERT_EQUAL(2, out.adminMessages.size());
-    TEST_ASSERT_EQUAL(20, out.adminMessages[1].second);
+    TEST_ASSERT_EQUAL(20, out.adminMessages[1].messageId);
+    TEST_ASSERT_FALSE(out.adminMessages[0].isPhoto);
+    TEST_ASSERT_TRUE(out.adminMessages[1].isPhoto);
+    TEST_ASSERT_TRUE(out.hasPhoto);
+    TEST_ASSERT_EQUAL(99, out.createdAt);
+    TEST_ASSERT_EQUAL(123, out.remindedAt);
+    TEST_ASSERT_TRUE(out.kind == PendingApproval::Kind::Join);
 
     // A newer request from the same person for the same role replaces it.
     p.details.name = "Nana";
@@ -1001,6 +1112,487 @@ void test_describing_zones_and_times() {
     TEST_ASSERT_EQUAL_STRING("6:30am", formatTimeOfDay(6 * 60 + 30).c_str());
 }
 
+// ---------------------------------------------------------------------------
+// Admins as contacts (ticket 2.9)
+
+static void makeAdminAContact(const std::string& name = "Mum") {
+    Contact c;
+    c.telegramId = kAdmin;
+    c.name = name;
+    c.timezone = "Europe/London";
+    storage->people.addContact(c);
+}
+
+void test_admin_adds_themselves_as_a_contact() {
+    say(kAdmin, "/addcontact");
+    tap(kAdmin, "Me");
+    TEST_ASSERT_EQUAL_STRING("Adding you as a contact.", lastEdit().c_str());
+    TEST_ASSERT_TRUE(contains(replies(kAdmin)[0], "Let's add you to Child's box"));
+    TEST_ASSERT_EQUAL(0, flows->invites().all().size());  // no invite link
+
+    say(kAdmin, "Mum");
+    tap(kAdmin, "United Kingdom");
+    tap(kAdmin, "Keep these");
+    tap(kAdmin, "Use my profile picture");
+
+    // No notice and no approval: they're on the box straight away.
+    Contact mum;
+    TEST_ASSERT_TRUE(storage->people.findContactByTelegramId(kAdmin, mum));
+    TEST_ASSERT_EQUAL_STRING("Mum", mum.name.c_str());
+    TEST_ASSERT_TRUE(storage->hasContactPhoto(mum.number));
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "You're on Child's box now, as Mum."));
+    ConversationState state;
+    TEST_ASSERT_FALSE(bot->conversations().find(kAdmin, state));
+
+    // The other admin is told, with the photo and no buttons.
+    auto photos = sent("sendPhoto", kOtherAdmin);
+    TEST_ASSERT_EQUAL(1, photos.size());
+    TEST_ASSERT_EQUAL_STRING("Parent added themselves to Child's box as Mum.", field(photos[0], "caption").c_str());
+    TEST_ASSERT_EQUAL_STRING("", field(photos[0], "reply_markup").c_str());
+    TEST_ASSERT_EQUAL(0, sent("sendPhoto", kAdmin).size());
+}
+
+void test_admin_who_is_already_a_contact_just_gets_a_link() {
+    makeAdminAContact();
+    say(kAdmin, "/addcontact");
+    auto r = replies(kAdmin);
+    TEST_ASSERT_EQUAL(2, r.size());
+    TEST_ASSERT_TRUE(contains(r[1], "https://t.me/TestBoxBot?start="));
+}
+
+void test_me_button_when_already_a_contact() {
+    say(kAdmin, "/addcontact");
+    makeAdminAContact();  // added some other way before they tapped
+    tap(kAdmin, "Me");
+    TEST_ASSERT_TRUE(contains(lastEdit(), "You're already a contact"));
+    ConversationState state;
+    TEST_ASSERT_FALSE(bot->conversations().find(kAdmin, state));
+}
+
+void test_admin_contact_changes_save_straight_away() {
+    makeAdminAContact();
+    say(kAdmin, "/me");
+    tap(kAdmin, "Name");
+    say(kAdmin, "Mummy");
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Saved."));
+    TEST_ASSERT_EQUAL_STRING("Parent changed their name on Child's box from Mum to Mummy.",
+                             lastReply(kOtherAdmin).c_str());
+    TEST_ASSERT_EQUAL_STRING("", field(sent("sendMessage", kOtherAdmin)[0], "reply_markup").c_str());
+
+    tap(kAdmin, "Photo");
+    sendPhoto(kAdmin);
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Saved."));
+    TEST_ASSERT_EQUAL_STRING("Parent changed their photo on Child's box.", lastReply(kOtherAdmin).c_str());
+    TEST_ASSERT_EQUAL(1, sent("sendPhoto", kOtherAdmin).size());
+
+    Contact mum;
+    TEST_ASSERT_TRUE(storage->people.findContactByTelegramId(kAdmin, mum));
+    TEST_ASSERT_EQUAL_STRING("Mummy", mum.name.c_str());
+    TEST_ASSERT_TRUE(storage->hasContactPhoto(mum.number));
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+}
+
+// ---------------------------------------------------------------------------
+// Approving name and photo changes (ticket 2.9)
+
+static Contact uncle() {
+    Contact c;
+    TEST_ASSERT_TRUE(storage->people.findContactByTelegramId(kContact, c));
+    return c;
+}
+
+static void changeName(const std::string& name) {
+    say(kContact, "/me");
+    tap(kContact, "Name");
+    say(kContact, name);
+}
+
+static void changePhoto() {
+    say(kContact, "/me");
+    tap(kContact, "Photo");
+    sendPhoto(kContact);
+}
+
+static PendingApproval waiting(PendingApproval::Kind kind) {
+    PendingApproval p;
+    TEST_ASSERT_TRUE_MESSAGE(flows->pending().findChange(kContact, kind, p), "expected a change to be waiting");
+    return p;
+}
+
+static void answer(long long admin, const PendingApproval& p, bool yes) {
+    press(admin, "approve:" + std::to_string(p.id) + (yes ? ":y" : ":n"));
+}
+
+void test_name_change_waits_for_approval() {
+    changeName("Uncle Bob");
+    TEST_ASSERT_TRUE(contains(lastReply(kContact),
+                              "Child's parents need to approve your new name before it shows on Child's box"));
+    TEST_ASSERT_EQUAL_STRING("Uncle", uncle().name.c_str());  // the box keeps the old one
+    for (long long admin : {kAdmin, kOtherAdmin}) {
+        TEST_ASSERT_EQUAL_STRING("Uncle wants to change their name from Uncle to Uncle Bob. Approve?",
+                                 lastReply(admin).c_str());
+    }
+    const std::string buttons = field(sent("sendMessage", kAdmin).back(), "reply_markup");
+    TEST_ASSERT_TRUE(contains(buttons, "\"Yes\"") && contains(buttons, "\"No\""));
+
+    // /me shows what's waiting.
+    say(kContact, "/me");
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Name: Uncle (Uncle Bob is waiting for approval)"));
+
+    const PendingApproval p = waiting(PendingApproval::Kind::Name);
+    answer(kOtherAdmin, p, true);
+    TEST_ASSERT_EQUAL_STRING("Uncle Bob", uncle().name.c_str());
+    TEST_ASSERT_EQUAL_STRING("Child's parents have approved your new name.", lastReply(kContact).c_str());
+    TEST_ASSERT_EQUAL_STRING("Approved", popupText().c_str());
+    auto e = edits();
+    TEST_ASSERT_EQUAL(2, e.size());
+    TEST_ASSERT_EQUAL(kOtherAdmin, e[0].first);
+    TEST_ASSERT_EQUAL_STRING("Uncle's new name (Uncle Bob) was approved by you.", e[0].second.c_str());
+    TEST_ASSERT_EQUAL_STRING("Uncle's new name (Uncle Bob) was approved by Alex.", e[1].second.c_str());
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+
+    // The other admin is too late.
+    answer(kAdmin, p, false);
+    TEST_ASSERT_EQUAL_STRING("This has already been answered.", popupText().c_str());
+    TEST_ASSERT_EQUAL_STRING("Uncle Bob", uncle().name.c_str());
+}
+
+void test_name_change_turned_down() {
+    changeName("Uncle Bob");
+    answer(kAdmin, waiting(PendingApproval::Kind::Name), false);
+    TEST_ASSERT_EQUAL_STRING("Uncle", uncle().name.c_str());
+    TEST_ASSERT_EQUAL_STRING("Child's parents didn't approve your change.", lastReply(kContact).c_str());
+    TEST_ASSERT_EQUAL_STRING("Uncle's new name (Uncle Bob) was turned down by you.", edits()[0].second.c_str());
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+}
+
+void test_name_taken_by_the_time_it_is_approved() {
+    changeName("Bob");
+    Contact bob;
+    bob.telegramId = 7007;
+    bob.name = "bob";
+    storage->people.addContact(bob);
+    answer(kAdmin, waiting(PendingApproval::Kind::Name), true);
+    TEST_ASSERT_TRUE(contains(popupText(), "already called bob"));
+    TEST_ASSERT_EQUAL_STRING("Uncle", uncle().name.c_str());
+    TEST_ASSERT_EQUAL(1, flows->pending().all().size());  // an admin can still say no
+}
+
+void test_photo_change_shows_before_and_after() {
+    hw->files.writeFile(paths::contactPhoto(uncle().number), "OLD-PHOTO");
+    changePhoto();
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Child's parents need to approve your new photo"));
+
+    const PendingApproval p = waiting(PendingApproval::Kind::Photo);
+    TEST_ASSERT_TRUE(p.hasPhoto);
+    std::string photo;
+    TEST_ASSERT_TRUE(hw->files.readFile(paths::pendingPhoto(p.id), photo));
+    TEST_ASSERT_EQUAL_STRING("JPEG-DATA", photo.c_str());
+    TEST_ASSERT_TRUE(hw->files.readFile(paths::contactPhoto(uncle().number), photo));
+    TEST_ASSERT_EQUAL_STRING("OLD-PHOTO", photo.c_str());  // the box keeps the old one
+
+    for (long long admin : {kAdmin, kOtherAdmin}) {
+        auto photos = sent("sendPhoto", admin);
+        TEST_ASSERT_EQUAL(2, photos.size());
+        TEST_ASSERT_EQUAL_STRING("Before: Uncle's photo now.", field(photos[0], "caption").c_str());
+        TEST_ASSERT_EQUAL_STRING("", field(photos[0], "reply_markup").c_str());
+        TEST_ASSERT_EQUAL_STRING("After: Uncle wants to change their photo to this one. Approve?",
+                                 field(photos[1], "caption").c_str());
+        TEST_ASSERT_TRUE(contains(field(photos[1], "reply_markup"), "approve:"));
+    }
+    TEST_ASSERT_EQUAL(2, net->uploads);  // each photo uploaded once
+    TEST_ASSERT_EQUAL(2, p.adminMessages.size());  // only the ones with buttons
+
+    answer(kAdmin, p, true);
+    TEST_ASSERT_TRUE(hw->files.readFile(paths::contactPhoto(uncle().number), photo));
+    TEST_ASSERT_EQUAL_STRING("JPEG-DATA", photo.c_str());
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(p.id)));
+    TEST_ASSERT_EQUAL_STRING("Child's parents have approved your new photo.", lastReply(kContact).c_str());
+    TEST_ASSERT_EQUAL(2, sent("editMessageCaption").size());
+    TEST_ASSERT_EQUAL_STRING("Uncle's new photo was approved by you.", edits()[0].second.c_str());
+}
+
+void test_photo_change_turned_down_deletes_the_new_photo() {
+    hw->files.writeFile(paths::contactPhoto(uncle().number), "OLD-PHOTO");
+    changePhoto();
+    const PendingApproval p = waiting(PendingApproval::Kind::Photo);
+    answer(kOtherAdmin, p, false);
+    std::string photo;
+    TEST_ASSERT_TRUE(hw->files.readFile(paths::contactPhoto(uncle().number), photo));
+    TEST_ASSERT_EQUAL_STRING("OLD-PHOTO", photo.c_str());
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(p.id)));
+    TEST_ASSERT_EQUAL_STRING("Child's parents didn't approve your change.", lastReply(kContact).c_str());
+    TEST_ASSERT_EQUAL_STRING("Uncle's new photo was turned down by you.", edits()[0].second.c_str());
+}
+
+void test_first_photo_has_no_before() {
+    changePhoto();
+    auto photos = sent("sendPhoto", kAdmin);
+    TEST_ASSERT_EQUAL(1, photos.size());
+    TEST_ASSERT_EQUAL_STRING("Uncle wants to add this photo. Approve?", field(photos[0], "caption").c_str());
+}
+
+void test_photo_change_failing_to_download_is_not_sent() {
+    net->failDownloads = true;
+    changePhoto();
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Sorry, I couldn't save that."));
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_EQUAL(0, replies(kAdmin).size());
+}
+
+void test_newer_change_replaces_the_one_waiting() {
+    changeName("Uncle Bob");
+    const PendingApproval first = waiting(PendingApproval::Kind::Name);
+    changeName("Bobby");
+    const PendingApproval second = waiting(PendingApproval::Kind::Name);
+    TEST_ASSERT_TRUE(first.id != second.id);
+    TEST_ASSERT_EQUAL(1, flows->pending().all().size());
+    TEST_ASSERT_EQUAL_STRING("Uncle sent a newer name, so this one has been replaced.", edits()[0].second.c_str());
+    TEST_ASSERT_EQUAL(2, edits().size());
+    TEST_ASSERT_EQUAL_STRING("Uncle wants to change their name from Uncle to Bobby. Approve?", lastReply(kAdmin).c_str());
+
+    answer(kAdmin, first, true);  // the old buttons do nothing
+    TEST_ASSERT_EQUAL_STRING("This has already been answered.", popupText().c_str());
+    TEST_ASSERT_EQUAL_STRING("Uncle", uncle().name.c_str());
+    answer(kAdmin, second, true);
+    TEST_ASSERT_EQUAL_STRING("Bobby", uncle().name.c_str());
+}
+
+void test_newer_photo_replaces_the_one_waiting_and_deletes_it() {
+    changePhoto();
+    const PendingApproval first = waiting(PendingApproval::Kind::Photo);
+    changePhoto();
+    const PendingApproval second = waiting(PendingApproval::Kind::Photo);
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(first.id)));
+    TEST_ASSERT_TRUE(hw->files.exists(paths::pendingPhoto(second.id)));
+    TEST_ASSERT_EQUAL_STRING("Uncle sent a newer photo, so this one has been replaced.", edits()[0].second.c_str());
+}
+
+void test_going_back_to_the_same_name_withdraws_the_change() {
+    changeName("Uncle Bob");
+    changeName("Uncle");
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_TRUE(contains(edits()[0].second, "changed their mind"));
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "Saved."));
+}
+
+void test_name_and_photo_wait_separately() {
+    changeName("Uncle Bob");
+    changePhoto();
+    TEST_ASSERT_EQUAL(2, flows->pending().all().size());
+    answer(kAdmin, waiting(PendingApproval::Kind::Name), true);
+    TEST_ASSERT_EQUAL_STRING("Uncle Bob", uncle().name.c_str());
+    // The photo is still waiting, now under the new name.
+    const PendingApproval photo = waiting(PendingApproval::Kind::Photo);
+    answer(kAdmin, photo, false);
+    TEST_ASSERT_EQUAL_STRING("Uncle Bob's new photo was turned down by you.", edits()[0].second.c_str());
+}
+
+void test_changes_wait_through_a_restart() {
+    changeName("Uncle Bob");
+    restart();
+    answer(kAdmin, waiting(PendingApproval::Kind::Name), true);
+    TEST_ASSERT_EQUAL_STRING("Uncle Bob", uncle().name.c_str());
+}
+
+void test_change_for_a_removed_contact() {
+    changeName("Uncle Bob");
+    const PendingApproval p = waiting(PendingApproval::Kind::Name);
+    storage->removeContact(uncle().number);
+    answer(kAdmin, p, true);
+    TEST_ASSERT_EQUAL_STRING("They're no longer on the box.", popupText().c_str());
+    TEST_ASSERT_EQUAL_STRING("This contact is no longer on Child's box.", edits()[0].second.c_str());
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+}
+
+// ---------------------------------------------------------------------------
+// Reminders and running out (ticket 2.9)
+
+// Moves the clock on and lets the bot's timer run.
+static void later(int64_t seconds) {
+    hw->clock.unixSeconds += seconds;
+    net->requests.clear();
+    bot->step();
+}
+
+static void finishGrannySetup() {
+    setUpAsGranny(makeInvite());
+    tap(kGranny, "I understand");
+}
+
+void test_new_contact_reminder_after_6_days() {
+    finishGrannySetup();
+    later(6 * kDay - 60);
+    TEST_ASSERT_EQUAL(0, sent("sendPhoto").size());  // not yet
+
+    later(60);
+    for (long long admin : {kAdmin, kOtherAdmin}) {
+        auto photos = sent("sendPhoto", admin);
+        TEST_ASSERT_EQUAL(1, photos.size());
+        const std::string caption = field(photos[0], "caption");
+        TEST_ASSERT_TRUE_MESSAGE(contains(caption, "Reminder: nobody has answered this yet."), caption.c_str());
+        TEST_ASSERT_TRUE(contains(caption, "Granny has finished setting up. Approve?"));
+        TEST_ASSERT_TRUE(contains(field(photos[0], "reply_markup"), "approve:"));
+    }
+    PendingApproval p = flows->pending().all()[0];
+    TEST_ASSERT_EQUAL(4, p.adminMessages.size());
+    TEST_ASSERT_EQUAL(kNow + 6 * kDay, p.remindedAt);
+
+    // Only once.
+    later(kDay / 2);
+    TEST_ASSERT_EQUAL(0, sent("sendPhoto").size());
+
+    // The reminder's buttons work, and change every message.
+    answer(kOtherAdmin, p, true);
+    TEST_ASSERT_TRUE(storage->people.isContact(kGranny));
+    TEST_ASSERT_EQUAL(4, edits().size());
+}
+
+void test_new_contact_runs_out_after_7_days() {
+    finishGrannySetup();
+    const uint32_t id = pendingId();
+    later(6 * kDay);
+    later(kDay);
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_FALSE(storage->people.isContact(kGranny));
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(id)));
+    // Every admin message, the reminders too, loses its buttons.
+    auto e = edits();
+    TEST_ASSERT_EQUAL(4, e.size());
+    TEST_ASSERT_EQUAL_STRING(
+        "Nobody answered within 7 days, so Granny's request ran out. They've been told to ask for a new invite link.",
+        e[0].second.c_str());
+    TEST_ASSERT_EQUAL_STRING("", field(sent("editMessageCaption")[0], "reply_markup").c_str());
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "didn't approve or turn down your request within a week"));
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "ask the family for a new invite link"));
+
+    // A late answer does nothing, and Granny is a stranger again.
+    press(kAdmin, "approve:" + std::to_string(id) + ":y");
+    TEST_ASSERT_EQUAL_STRING("This has already been answered.", popupText().c_str());
+    TEST_ASSERT_FALSE(storage->people.isContact(kGranny));
+    say(kGranny, "hello?");
+    assertSilent();
+}
+
+void test_box_off_for_a_week_runs_out_without_a_reminder() {
+    finishGrannySetup();
+    later(8 * kDay);
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_EQUAL(0, sent("sendPhoto").size());
+    TEST_ASSERT_EQUAL(2, edits().size());
+}
+
+void test_name_change_runs_out_after_7_days() {
+    changeName("Uncle Bob");
+    later(6 * kDay);
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "Reminder: nobody has answered this yet."));
+    TEST_ASSERT_TRUE(contains(lastReply(kAdmin), "from Uncle to Uncle Bob"));
+    later(kDay);
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+    TEST_ASSERT_EQUAL_STRING("Uncle", uncle().name.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "Child's parents didn't approve your new name, so it hasn't changed. You can try again with /me.",
+        lastReply(kContact).c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "Nobody answered within 7 days, so Uncle's new name (Uncle Bob) wasn't used. They've been told they can try "
+        "again.",
+        edits()[0].second.c_str());
+}
+
+void test_photo_change_runs_out_and_is_deleted() {
+    hw->files.writeFile(paths::contactPhoto(uncle().number), "OLD-PHOTO");
+    changePhoto();
+    const PendingApproval p = waiting(PendingApproval::Kind::Photo);
+    later(6 * kDay);
+    // The reminder shows before and after again.
+    auto photos = sent("sendPhoto", kAdmin);
+    TEST_ASSERT_EQUAL(2, photos.size());
+    TEST_ASSERT_TRUE(contains(field(photos[0], "caption"), "Reminder:"));
+    TEST_ASSERT_TRUE(contains(field(photos[0], "caption"), "Before: Uncle's photo now."));
+    later(kDay);
+    TEST_ASSERT_FALSE(hw->files.exists(paths::pendingPhoto(p.id)));
+    std::string photo;
+    TEST_ASSERT_TRUE(hw->files.readFile(paths::contactPhoto(uncle().number), photo));
+    TEST_ASSERT_EQUAL_STRING("OLD-PHOTO", photo.c_str());
+    TEST_ASSERT_TRUE(contains(lastReply(kContact), "didn't approve your new photo"));
+}
+
+void test_waiting_from_before_the_clock_was_set_counts_from_when_it_is() {
+    hw->clock.timeSet = false;
+    finishGrannySetup();
+    TEST_ASSERT_EQUAL(0, flows->pending().all()[0].createdAt);
+    hw->clock.timeSet = true;
+    later(60);
+    TEST_ASSERT_EQUAL(kNow + 60, flows->pending().all()[0].createdAt);
+    later(7 * kDay - 60);
+    TEST_ASSERT_EQUAL(1, flows->pending().all().size());
+    later(60);
+    TEST_ASSERT_EQUAL(0, flows->pending().all().size());
+}
+
+void test_monitor_requests_do_not_run_out() {
+    openLink(kGranny, makeInvite("/addmonitor"));
+    tap(kGranny, "Join");
+    later(8 * kDay);
+    TEST_ASSERT_EQUAL(1, flows->pending().all().size());
+    TEST_ASSERT_EQUAL(0, edits().size());
+}
+
+void test_stray_pending_photos_are_deleted() {
+    changePhoto();
+    const PendingApproval p = waiting(PendingApproval::Kind::Photo);
+    hw->files.writeFile(std::string(paths::kPendingDir) + "/999.jpg", "LEFT-OVER");
+    hw->files.writeFile(std::string(paths::kPendingDir) + "/5.jpg.part", "HALF");
+    later(60);
+    TEST_ASSERT_FALSE(hw->files.exists(std::string(paths::kPendingDir) + "/999.jpg"));
+    TEST_ASSERT_FALSE(hw->files.exists(std::string(paths::kPendingDir) + "/5.jpg.part"));
+    TEST_ASSERT_TRUE(hw->files.exists(paths::pendingPhoto(p.id)));
+}
+
+void test_pending_store_changes_and_old_lines() {
+    FakeSettingsStore store;
+    PendingStore pending(store);
+    PendingApproval name;
+    name.kind = PendingApproval::Kind::Name;
+    name.userId = 5;
+    name.contactNumber = 3;
+    name.details.name = "Nana";
+    PendingApproval photo = name;
+    photo.kind = PendingApproval::Kind::Photo;
+    photo.hasPhoto = true;
+    const uint32_t nameId = pending.save(name);
+    pending.save(photo);
+    // A name and a photo change wait side by side; neither is a request to join.
+    TEST_ASSERT_EQUAL(2, pending.all().size());
+    PendingApproval out;
+    TEST_ASSERT_FALSE(pending.findByUser(5, out));
+    TEST_ASSERT_TRUE(pending.findChange(5, PendingApproval::Kind::Name, out));
+    TEST_ASSERT_EQUAL(nameId, out.id);
+    TEST_ASSERT_EQUAL(3, out.contactNumber);
+    TEST_ASSERT_EQUAL_STRING("Nana", out.details.name.c_str());
+    // A newer name replaces the waiting one, and leaves the photo.
+    name.details.name = "Gran";
+    pending.save(name);
+    TEST_ASSERT_EQUAL(2, pending.all().size());
+    TEST_ASSERT_TRUE(pending.findChange(5, PendingApproval::Kind::Name, out));
+    TEST_ASSERT_EQUAL_STRING("Gran", out.details.name.c_str());
+
+    // A request saved before ticket 2.9 still reads.
+    FakeSettingsStore oldStore;
+    oldStore.setString("pending", text::joinFields({"7", "1", "5005", "Pat", "1790000000", "Granny", "Europe/London",
+                                                    "1260", "540", "photo-id", "1001", "11", "1002", "12"}) +
+                                      "\n");
+    PendingStore old(oldStore);
+    TEST_ASSERT_TRUE(old.find(7, out));
+    TEST_ASSERT_TRUE(out.kind == PendingApproval::Kind::Join);
+    TEST_ASSERT_EQUAL_STRING("Granny", out.details.name.c_str());
+    TEST_ASSERT_EQUAL(2, out.adminMessages.size());
+    TEST_ASSERT_EQUAL(12, out.adminMessages[1].messageId);
+    TEST_ASSERT_FALSE(out.adminMessages[1].isPhoto);
+    TEST_ASSERT_FALSE(out.hasPhoto);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_admin_gets_an_invite_link_to_forward);
@@ -1014,6 +1606,7 @@ int main() {
     RUN_TEST(test_only_admins_can_approve);
     RUN_TEST(test_someone_waiting_for_approval_is_told_so);
     RUN_TEST(test_photo_failing_to_download_still_adds_the_contact);
+    RUN_TEST(test_photo_failing_to_send_asks_admins_in_text);
     RUN_TEST(test_name_must_be_sensible);
     RUN_TEST(test_typing_a_country_works);
     RUN_TEST(test_country_with_several_zones_asks_for_a_city);
@@ -1048,5 +1641,31 @@ int main() {
     RUN_TEST(test_pending_store);
     RUN_TEST(test_country_search);
     RUN_TEST(test_describing_zones_and_times);
+    RUN_TEST(test_admin_adds_themselves_as_a_contact);
+    RUN_TEST(test_admin_who_is_already_a_contact_just_gets_a_link);
+    RUN_TEST(test_me_button_when_already_a_contact);
+    RUN_TEST(test_admin_contact_changes_save_straight_away);
+    RUN_TEST(test_name_change_waits_for_approval);
+    RUN_TEST(test_name_change_turned_down);
+    RUN_TEST(test_name_taken_by_the_time_it_is_approved);
+    RUN_TEST(test_photo_change_shows_before_and_after);
+    RUN_TEST(test_photo_change_turned_down_deletes_the_new_photo);
+    RUN_TEST(test_first_photo_has_no_before);
+    RUN_TEST(test_photo_change_failing_to_download_is_not_sent);
+    RUN_TEST(test_newer_change_replaces_the_one_waiting);
+    RUN_TEST(test_newer_photo_replaces_the_one_waiting_and_deletes_it);
+    RUN_TEST(test_going_back_to_the_same_name_withdraws_the_change);
+    RUN_TEST(test_name_and_photo_wait_separately);
+    RUN_TEST(test_changes_wait_through_a_restart);
+    RUN_TEST(test_change_for_a_removed_contact);
+    RUN_TEST(test_new_contact_reminder_after_6_days);
+    RUN_TEST(test_new_contact_runs_out_after_7_days);
+    RUN_TEST(test_box_off_for_a_week_runs_out_without_a_reminder);
+    RUN_TEST(test_name_change_runs_out_after_7_days);
+    RUN_TEST(test_photo_change_runs_out_and_is_deleted);
+    RUN_TEST(test_waiting_from_before_the_clock_was_set_counts_from_when_it_is);
+    RUN_TEST(test_monitor_requests_do_not_run_out);
+    RUN_TEST(test_stray_pending_photos_are_deleted);
+    RUN_TEST(test_pending_store_changes_and_old_lines);
     return UNITY_END();
 }

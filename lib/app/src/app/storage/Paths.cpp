@@ -8,6 +8,7 @@ namespace paths {
 std::string contactDir(uint32_t contact) { return std::string(kContactsDir) + "/" + std::to_string(contact); }
 std::string contactIndex(uint32_t contact) { return contactDir(contact) + "/index.txt"; }
 std::string contactPhoto(uint32_t contact) { return contactDir(contact) + "/photo.jpg"; }
+std::string pendingPhoto(uint32_t request) { return std::string(kPendingDir) + "/" + std::to_string(request) + ".jpg"; }
 std::string contactFile(uint32_t contact, const std::string& fileName) {
     return contactDir(contact) + "/" + fileName;
 }

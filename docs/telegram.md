@@ -26,6 +26,8 @@ The cost: the device needs its own `Network` implementation (HTTPS over Wi-Fi wi
 | Button presses | `callback_query` updates, `answerCallbackQuery` | `getUpdates`, `answerCallbackQuery` |
 | Send a recording as a voice bubble | `sendVoice` (upload, with `duration`) | `sendVoiceFile` |
 | Monitor copies without uploading again | `sendVoice` with a `file_id` | `sendVoiceById` |
+| Photos for admins to approve (ticket 2.9) | `sendPhoto` (upload, with caption and buttons), then with a `file_id` | `sendPhotoFile`, `sendPhotoById` |
+| Update the caption and buttons under a photo | `editMessageCaption` | `editMessageCaption` |
 | 👀 when the child has listened | `setMessageReaction` | `setReaction` |
 | Download voice notes and photos to the SD card | `getFile` + file download | `downloadFile` |
 | Contact's profile photo, size closest to 320px | `getUserProfilePhotos` | `getProfilePhoto` |
