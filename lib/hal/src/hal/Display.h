@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -28,6 +29,20 @@ public:
     virtual void fillCircle(int16_t centreX, int16_t centreY, int16_t radius, Colour colour) = 0;
     virtual void fillTriangle(int16_t x0, int16_t y0, int16_t x1, int16_t y1, int16_t x2, int16_t y2,
                               Colour colour) = 0;
+
+    // A straight line `thickness` pixels wide. Displays that can draw smooth
+    // (anti-aliased) lines do; this default makes it from two triangles.
+    virtual void drawLine(float x0, float y0, float x1, float y1, float thickness, Colour colour) {
+        const float dx = x1 - x0;
+        const float dy = y1 - y0;
+        const float length = std::sqrt(dx * dx + dy * dy);
+        if (length == 0) return;
+        const float ox = -dy / length * thickness / 2;
+        const float oy = dx / length * thickness / 2;
+        auto px = [](float v) { return static_cast<int16_t>(std::lround(v)); };
+        fillTriangle(px(x0 + ox), px(y0 + oy), px(x1 + ox), px(y1 + oy), px(x1 - ox), px(y1 - oy), colour);
+        fillTriangle(px(x0 + ox), px(y0 + oy), px(x1 - ox), px(y1 - oy), px(x0 - ox), px(y0 - oy), colour);
+    }
 
     // Text with its top left corner at (x, y). Size 1 is small print, 2 is
     // normal, and bigger sizes are for single letters or numbers.

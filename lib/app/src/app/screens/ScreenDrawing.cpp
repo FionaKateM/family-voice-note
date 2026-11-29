@@ -45,17 +45,9 @@ const Colour kContactColours[] = {
 
 Colour dim(Colour c) { return Colour{static_cast<uint8_t>(c.r / 3), static_cast<uint8_t>(c.g / 3), static_cast<uint8_t>(c.b / 3)}; }
 
-// A straight line `thickness` pixels wide, made of two triangles.
+// A straight line `thickness` pixels wide. Smooth on the Core2.
 void thickLine(Display& d, float x0, float y0, float x1, float y1, float thickness, Colour colour) {
-    const float dx = x1 - x0;
-    const float dy = y1 - y0;
-    const float length = std::sqrt(dx * dx + dy * dy);
-    if (length == 0) return;
-    const float ox = -dy / length * thickness / 2;
-    const float oy = dx / length * thickness / 2;
-    auto px = [](float v) { return static_cast<int16_t>(std::lround(v)); };
-    d.fillTriangle(px(x0 + ox), px(y0 + oy), px(x1 + ox), px(y1 + oy), px(x1 - ox), px(y1 - oy), colour);
-    d.fillTriangle(px(x0 + ox), px(y0 + oy), px(x1 - ox), px(y1 - oy), px(x0 - ox), px(y0 - oy), colour);
+    d.drawLine(x0, y0, x1, y1, thickness, colour);
 }
 
 void centredText(Display& d, int16_t centreX, int16_t y, const std::string& text, Colour colour, uint8_t size) {
