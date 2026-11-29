@@ -206,7 +206,8 @@ private:
             return Outcome::Continue;
         }
         if (characterCount(name) > kMaxNameLength) {
-            ctx.reply("That's a bit long. Please keep it to " + std::to_string(kMaxNameLength) + " letters or fewer.");
+            ctx.reply("That's a bit long for " + child() + "'s screen. Please keep it to " +
+                      std::to_string(kMaxNameLength) + " letters or fewer, for example Granny or Uncle Sam.");
             return Outcome::Continue;
         }
         // Two contacts with the same name would be confusing on the box.

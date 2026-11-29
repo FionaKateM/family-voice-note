@@ -36,7 +36,10 @@ public:
     // Letters and digits; 20 of them is about 119 bits, far too many to guess.
     static constexpr size_t kCodeLength = 20;
     // Longest name a contact can choose, in characters.
-    static constexpr size_t kMaxNameLength = 30;
+    // What fits at full size on the contacts list (tried on the device, 29 Nov:
+    // 14 characters fit, 17 didn't). Longer names already saved still show,
+    // just smaller or cut short.
+    static constexpr size_t kMaxNameLength = 14;
     // How wide a photo to ask Telegram for (the Core2 screen is 320 pixels wide).
     static constexpr int kPhotoWidth = 320;
 

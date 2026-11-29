@@ -461,6 +461,8 @@ void test_name_must_be_sensible() {
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "looks like a command"));
     say(kGranny, "A name that is far too long to fit on the screen");
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "a bit long"));
+    say(kGranny, "Granny Margaret");  // 15: one too many
+    TEST_ASSERT_TRUE(contains(lastReply(kGranny), "14 letters or fewer"));
     say(kGranny, "uncle");
     TEST_ASSERT_TRUE(contains(lastReply(kGranny), "already called Uncle"));
     sendPhoto(kGranny);

@@ -167,7 +167,7 @@
    - If the clock hasn't been set yet when the link is made, it doesn't run out by time.
 3. The person taps the link. Telegram opens the bot and presses Start for them.
 4. The bot takes them through setup, using tap buttons wherever possible:
-   - What [child] calls you (e.g. Granny). Typed. Up to 30 characters, and not the same as another contact's name.
+   - What [child] calls you (e.g. Granny). Typed. Up to 14 characters, which is what fits at full size on the box's screen (tried on the device in ticket 2.5), and not the same as another contact's name.
    - Your country and timezone. The box's own country and other contacts' countries are offered as buttons first, then "Another country" leads to an A to Z list. Typing the country's name also works. Countries with more than one timezone then ask for the nearest city.
    - Your sleep hours (default 9pm to 9am). [Keep these] or [Change], which shows hour buttons for bedtime and then waking time.
    - Your photo: use your Telegram profile picture or send a different one. Photos sent as files are turned down with a prompt to send them as a normal photo. Download the size closest to 320px wide. The photo is required, because the child can't read and tells people apart by their photos. There's no way to skip it.
@@ -210,7 +210,7 @@ Admins send `/settings` to get a menu of buttons. The direct commands also work 
 
 - Removing anyone asks for confirmation first. When an admin is removed, the other admins and the person removed are told. Removed contacts and monitors aren't messaged at the time (a removed contact who gets in touch later is told the box isn't taking their voice notes, see section 9).
 - Voice volume can be set from 10% to 100%, so it can't be turned down to silent by mistake. Alert volume can go down to 0%.
-- The child's name can be up to 30 characters, the same as contact names.
+- The child's name can be up to 30 characters. (It's only used in bot messages, not on the box's screen, so it doesn't need the 14-character limit contact names have.)
 
 | Setting | What it does | Default |
 | --- | --- | --- |
